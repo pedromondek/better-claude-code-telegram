@@ -42,7 +42,10 @@ jobs:
 
       - name: Notes written in the description
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BRANCH: ${{ github.head_ref }}
         run: npm run --silent release:pr -- check-notes
 
   release-version:

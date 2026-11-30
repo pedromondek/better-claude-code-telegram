@@ -1,7 +1,55 @@
 import { REPOSITORY, SETUP_COMMAND } from "../npm/shim/shim.constants.mjs";
 import { PATCH_NOTES_LANGUAGES } from "./patch-notes.constants.mjs";
 import { installCommand } from "./release-npm-publish.mjs";
+import { openingLines } from "./release-opening.mjs";
 import { ANNOUNCE_CHANNELS } from "./release.constants.mjs";
+import { parseVersion } from "./version.mjs";
+
+const COMMENT_START = "<!--";
+const COMMENT_END = "-->";
+
+export function notesPath(version) {
+  const { major, minor, patch, stage, number } = parseVersion(version);
+  const name = stage === null ? "stable" : `${stage}.${number}`;
+
+  return `docs/releases/${major}.${minor}.${patch}/${name}.md`;
+}
+
+export function withoutComments(lines) {
+  let inComment = false;
+
+  return lines.flatMap((line) => {
+    let rest = line.trim();
+
+    if (!inComment && !rest.startsWith(COMMENT_START)) {
+      return [line];
+    }
+
+    let visible = "";
+
+    while (rest !== "") {
+      const open = inComment ? 0 : rest.indexOf(COMMENT_START);
+
+      if (open === -1) {
+        visible += rest;
+        rest = "";
+      } else {
+        visible += rest.slice(0, open);
+
+        const close = rest.indexOf(COMMENT_END, open);
+
+        inComment = close === -1;
+        rest = inComment ? "" : rest.slice(close + COMMENT_END.length);
+      }
+    }
+
+    const text = visible.trim();
+
+    return text === ""
+      ? []
+      : [`${line.slice(0, line.length - line.trimStart().length)}${text}`];
+  });
+}
 
 export const ENGLISH_BLOCK = `<details><summary>${PATCH_NOTES_LANGUAGES.english}</summary>`;
 export const PORTUGUESE_BLOCK = `<details><summary>${PATCH_NOTES_LANGUAGES.portuguese}</summary>`;
@@ -108,6 +156,8 @@ export function legendAlert() {
 export function notesSkeleton(draft, version, gathered = []) {
   return [
     DRAFT_MARK,
+    ...openingLines(version),
+    "",
     followAlert(),
     "",
     installAlert(version),

@@ -53,11 +53,14 @@ describe("release-pull-request.yml keeps the version pull request red until its 
     }
   });
 
-  it("reads the description through env with the release:pr script", () => {
+  it("checks the notes with the release:pr script and the read-only token of the run", () => {
     const check = stepNamed(notes, "Notes written in the description");
 
     expect(check.env).toEqual({
+      GH_TOKEN: "${{ github.token }}",
+      GH_REPO: "${{ github.repository }}",
       PR_BODY: "${{ github.event.pull_request.body }}",
+      PR_BRANCH: "${{ github.head_ref }}",
     });
     expect(check.run).toBe("npm run --silent release:pr -- check-notes");
     expect(packageScripts["release:pr"]).toBe("node scripts/release-pr.mjs");

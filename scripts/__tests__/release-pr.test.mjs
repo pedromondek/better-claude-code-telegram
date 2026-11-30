@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import czConfig from "../../cz.config.mjs";
 import { validateCommitMessage } from "../../.husky/lib/validate-commit-msg.mjs";
+import { buildAnnouncements } from "../release-announce.mjs";
 import {
   BLOCK_END,
   ENGLISH_BLOCK,
@@ -24,7 +25,6 @@ import {
   NOTES_START,
   draftFromCliff,
   notesFrom,
-  notesPath,
   notesProblem,
   prepareRelease,
   pullRequestBody,
@@ -34,6 +34,8 @@ import {
   run,
 } from "../release-pr.mjs";
 import { VERSION_FILES, readVersions, setVersion } from "../version.mjs";
+import { recordedOpeningRender as render } from "./fixtures/opening-renders.mjs";
+import { visibleLengthOf } from "./fixtures/visible-length.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const HEAD = "a".repeat(40);
@@ -116,7 +118,28 @@ function prepare(target, github, { released = sources() } = {}) {
   return { result, asked };
 }
 
+const NOTES_VERSION = "0.1.0-alpha.2";
+const ATTACHMENT = (name) =>
+  `https://github.com/user-attachments/assets/${name}`;
+const TOP_IMAGE = `![v${NOTES_VERSION}](${ATTACHMENT("gif-en")})`;
+const OPENINGS = [
+  `<!-- opening @bcct_tips_prereleases: ${ATTACHMENT("pre-en")} -->`,
+  `<!-- opening @bcct_tips_prelancamentos: ${ATTACHMENT("pre-pt")} -->`,
+];
+const withOpenings = (body, version = NOTES_VERSION) =>
+  body
+    .replaceAll(
+      /<!-- opening (@\w+): -->/gu,
+      (_line, chat) => `<!-- opening ${chat}: ${ATTACHMENT(chat.slice(1))} -->`,
+    )
+    .replace(
+      NOTES_START,
+      `${NOTES_START}\n![v${version}](${ATTACHMENT("gif-en")})`,
+    );
 const WRITTEN_NOTES = [
+  TOP_IMAGE,
+  ...OPENINGS,
+  "",
   ENGLISH_BLOCK,
   "### 📋 Summary",
   "- x",
@@ -142,20 +165,6 @@ afterEach(() => {
 describe("releaseBranch", () => {
   it("is release/v<version>, the branch the hooks and the title check let through", () => {
     expect(releaseBranch("0.1.0-alpha.1")).toBe("release/v0.1.0-alpha.1");
-  });
-});
-
-describe("notesPath", () => {
-  it.each([
-    ["0.1.0-alpha.2", "docs/releases/0.1.0/alpha.2.md"],
-    ["0.1.0-rc.1", "docs/releases/0.1.0/rc.1.md"],
-    ["1.2.3", "docs/releases/1.2.3/stable.md"],
-  ])("keeps the notes of %s in %s", (version, path) => {
-    expect(notesPath(version)).toBe(path);
-  });
-
-  it("refuses an invalid version", () => {
-    expect(() => notesPath("0.1")).toThrow("invalid version: 0.1");
   });
 });
 
@@ -201,7 +210,7 @@ describe("pullRequestBody", () => {
     const empty = pullRequestBody("0.1.0-alpha.2", "");
 
     expect(notesFrom(empty)).toBe(notesSkeleton("", "0.1.0-alpha.2"));
-    expect(notesProblem(empty)).toContain(
+    expect(notesProblem(empty, "0.1.0-alpha.2")).toContain(
       "the notes are still the git-cliff draft",
     );
   });
@@ -238,8 +247,12 @@ describe("notesFrom", () => {
 });
 
 describe("notesProblem", () => {
+  const EMPTY = "the notes are empty: write them with /release-notes";
+
   it("lets written notes through", () => {
-    expect(notesProblem(notesBody(WRITTEN_NOTES))).toBeNull();
+    expect(
+      notesProblem(notesBody(WRITTEN_NOTES), NOTES_VERSION, { render }),
+    ).toBeNull();
   });
 
   it("stops notes without the Portuguese block, which the release needs to build the feature docs", () => {
@@ -250,40 +263,78 @@ describe("notesProblem", () => {
       BLOCK_END,
     ].join("\n");
 
-    expect(notesProblem(notesBody(englishOnly))).toBe(
+    expect(notesProblem(notesBody(englishOnly), NOTES_VERSION)).toBe(
       `the notes have no ${PORTUGUESE_BLOCK} block: write them with /release-notes`,
     );
   });
 
   it("stops the skeleton without notes once the draft mark is deleted", () => {
-    const skeleton = pullRequestBody("0.1.0-alpha.2", "").replace(
+    const skeleton = pullRequestBody(NOTES_VERSION, "").replace(
       `${DRAFT_MARK}\n`,
       "",
     );
 
-    expect(notesProblem(skeleton)).toBe(
-      "the notes are empty: write them with /release-notes",
+    expect(notesProblem(skeleton, NOTES_VERSION)).toBe(EMPTY);
+  });
+
+  it("stops the skeleton with its openings filled and no notes written", () => {
+    const skeleton = withOpenings(
+      pullRequestBody(NOTES_VERSION, "").replace(`${DRAFT_MARK}\n`, ""),
     );
+
+    expect(notesProblem(skeleton, NOTES_VERSION)).toBe(EMPTY);
   });
 
   it("stops the skeleton whose git-cliff draft was deleted with its blank lines left", () => {
-    const skeleton = pullRequestBody("0.1.0-alpha.2", "### Features\n- x")
+    const skeleton = pullRequestBody(NOTES_VERSION, "### Features\n- x")
       .replace(`${DRAFT_MARK}\n`, "")
       .replace("### Features\n- x", "");
 
-    expect(notesProblem(skeleton)).toBe(
-      "the notes are empty: write them with /release-notes",
-    );
+    expect(notesProblem(skeleton, NOTES_VERSION)).toBe(EMPTY);
+  });
+
+  it("stops notes whose language blocks hold only a multi-line comment", () => {
+    const comment = "<!--\nTODO\n-->";
+    const notes = [
+      TOP_IMAGE,
+      ...OPENINGS,
+      "",
+      ENGLISH_BLOCK,
+      comment,
+      BLOCK_END,
+      PORTUGUESE_BLOCK,
+      comment,
+      BLOCK_END,
+    ].join("\n");
+
+    expect(notesProblem(notesBody(notes), NOTES_VERSION)).toBe(EMPTY);
+  });
+
+  it("keeps the text that follows a multi-line comment as written notes", () => {
+    const notes = [
+      TOP_IMAGE,
+      ...OPENINGS,
+      "",
+      ENGLISH_BLOCK,
+      "<!--\nTODO\n-->",
+      "- x",
+      BLOCK_END,
+      PORTUGUESE_BLOCK,
+      "- x",
+      BLOCK_END,
+    ].join("\n");
+
+    expect(
+      notesProblem(notesBody(notes), NOTES_VERSION, { render }),
+    ).toBeNull();
   });
 
   it("stops the empty skeleton with a trailing space added", () => {
-    const skeleton = pullRequestBody("0.1.0-alpha.2", "")
+    const skeleton = pullRequestBody(NOTES_VERSION, "")
       .replace(`${DRAFT_MARK}\n`, "")
       .replace("</details>", "</details> ");
 
-    expect(notesProblem(skeleton)).toBe(
-      "the notes are empty: write them with /release-notes",
-    );
+    expect(notesProblem(skeleton, NOTES_VERSION)).toBe(EMPTY);
   });
 
   it("stops notes that keep only the alerts, whatever version the install alert names", () => {
@@ -291,58 +342,72 @@ describe("notesProblem", () => {
       .replace(`${DRAFT_MARK}\n`, "")
       .replace("@beta", "@next");
 
-    expect(notesProblem(skeleton)).toBe(
-      "the notes are empty: write them with /release-notes",
-    );
+    expect(notesProblem(skeleton, "0.3.0-beta.2")).toBe(EMPTY);
   });
 
   it("stops the empty skeleton whose block markers were split over lines", () => {
-    const skeleton = pullRequestBody("0.1.0-alpha.2", "")
+    const skeleton = pullRequestBody(NOTES_VERSION, "")
       .replace(`${DRAFT_MARK}\n`, "")
       .replace("<details><summary>", "<details>\n<summary>");
 
-    expect(notesProblem(skeleton)).toBe(
-      "the notes are empty: write them with /release-notes",
-    );
+    expect(notesProblem(skeleton, NOTES_VERSION)).toBe(EMPTY);
   });
 
   it("stops notes that keep the alerts but lost both language blocks", () => {
-    const alertsOnly = notesSkeleton("", "0.1.0-alpha.2")
+    const alertsOnly = notesSkeleton("", NOTES_VERSION)
       .replace(`${DRAFT_MARK}\n`, "")
       .split("\n")
       .filter((line) => line.startsWith(">") || line === "")
       .join("\n");
 
-    expect(notesProblem(notesBody(alertsOnly))).toBe(
-      "the notes are empty: write them with /release-notes",
-    );
+    expect(notesProblem(notesBody(alertsOnly), NOTES_VERSION)).toBe(EMPTY);
   });
 
-  it("lets notes written into the skeleton through", () => {
+  it("lets notes written into the skeleton with its openings through", () => {
+    const written = withOpenings(
+      pullRequestBody(NOTES_VERSION, "### 📋 Summary\n- x").replace(
+        `${DRAFT_MARK}\n`,
+        "",
+      ),
+    );
+
+    expect(notesProblem(written, NOTES_VERSION, { render })).toBeNull();
+  });
+
+  it("stops notes written into the skeleton without the opening animations", () => {
     const written = pullRequestBody(
-      "0.1.0-alpha.2",
+      NOTES_VERSION,
       "### 📋 Summary\n- x",
     ).replace(`${DRAFT_MARK}\n`, "");
 
-    expect(notesProblem(written)).toBeNull();
+    expect(notesProblem(written, NOTES_VERSION)).toBe(
+      "the notes have no opening animation for @bcct_tips_prereleases, @bcct_tips_prelancamentos: attach the MP4 of each as <!-- opening <channel>: <url> --> with /release-notes",
+    );
+  });
+
+  it("stops the notes of a stable that have only the pre-release openings", () => {
+    expect(notesProblem(notesBody(WRITTEN_NOTES), "0.1.0")).toBe(
+      "the notes have no opening animation for @bcct_tips, @bcct_tips_br: attach the MP4 of each as <!-- opening <channel>: <url> --> with /release-notes",
+    );
   });
 
   it("stops the git-cliff draft while its mark is there", () => {
     expect(
-      notesProblem(pullRequestBody("0.1.0-alpha.2", "### Features\n- x")),
+      notesProblem(
+        withOpenings(pullRequestBody(NOTES_VERSION, "### Features\n- x")),
+        NOTES_VERSION,
+      ),
     ).toBe(
       `the notes are still the git-cliff draft: write them with /release-notes, or edit the description and delete the ${DRAFT_MARK} line`,
     );
   });
 
   it("stops empty notes", () => {
-    expect(notesProblem(notesBody("  \n "))).toBe(
-      "the notes are empty: write them with /release-notes",
-    );
+    expect(notesProblem(notesBody("  \n "), NOTES_VERSION)).toBe(EMPTY);
   });
 
   it("stops a description without the markers", () => {
-    expect(notesProblem("### 📋 Summary")).toBe(
+    expect(notesProblem("### 📋 Summary", NOTES_VERSION)).toBe(
       `the description needs the notes between one ${NOTES_START} and one ${NOTES_END}`,
     );
   });
@@ -621,6 +686,7 @@ describe("run", () => {
       notes: () => CLIFF,
       released,
       github,
+      render,
       out: (line) => out.push(line),
       err: (line) => err.push(line),
     });
@@ -833,18 +899,256 @@ describe("run", () => {
   it("check-notes reads the description from PR_BODY and exits 0 on written notes", () => {
     expect(
       runWith(["check-notes"], {
-        env: { PR_BODY: notesBody(WRITTEN_NOTES) },
+        env: {
+          PR_BODY: notesBody(WRITTEN_NOTES),
+          PR_BRANCH: `release/v${NOTES_VERSION}`,
+        },
       }),
     ).toEqual({ code: 0, out: ["✓ the release notes are written"], err: [] });
   });
 
+  it("check-notes asks the openings of the version in PR_BRANCH", () => {
+    expect(
+      runWith(["check-notes"], {
+        env: { PR_BODY: notesBody(WRITTEN_NOTES), PR_BRANCH: "release/v0.1.0" },
+      }),
+    ).toEqual({
+      code: 1,
+      out: [],
+      err: [
+        "✗ the notes have no opening animation for @bcct_tips, @bcct_tips_br: attach the MP4 of each as <!-- opening <channel>: <url> --> with /release-notes",
+      ],
+    });
+  });
+
+  describe("check-notes › the opening captions of a stable", () => {
+    const STABLE = "0.2.0";
+    const STABLE_CHATS = [
+      "@bcct_tips",
+      "@bcct_tips_br",
+      "@bcct_tips_prereleases",
+      "@bcct_tips_prelancamentos",
+    ];
+    const alphaCount = 10;
+    const folderFile = (name) => `docs/releases/${STABLE}/${name}.md`;
+    const alphaVersion = (index) => `${STABLE}-alpha.${index + 1}`;
+    const captionNotes = ({
+      version = STABLE,
+      summary = "Faster.",
+      items = [],
+    }) =>
+      [
+        `![v${version}](${ATTACHMENT("gif-en")})`,
+        ...(version.includes("-") ? STABLE_CHATS.slice(2) : STABLE_CHATS).map(
+          (chat) => `<!-- opening ${chat}: ${ATTACHMENT(chat.slice(1))} -->`,
+        ),
+        "",
+        ENGLISH_BLOCK,
+        "",
+        "### 📋 Summary",
+        "",
+        `- ${summary}`,
+        "",
+        "### 💬 Telegram channel",
+        "",
+        ...items.map(({ en }) => `- ✨ ${en}`),
+        "",
+        BLOCK_END,
+        "",
+        PORTUGUESE_BLOCK,
+        "",
+        "### 📋 Resumo",
+        "",
+        "- Mais rápido.",
+        "",
+        "### 💬 Canal do Telegram",
+        "",
+        ...items.map(({ pt }) => `- ✨ ${pt}`),
+        "",
+        BLOCK_END,
+      ].join("\n");
+    const alphaFiles = () =>
+      Object.fromEntries(
+        Array.from({ length: alphaCount }, (_unused, index) => [
+          folderFile(`alpha.${index + 1}`),
+          captionNotes({ version: alphaVersion(index) }),
+        ]),
+      );
+    const worstRecords = () =>
+      Object.fromEntries(
+        Array.from({ length: alphaCount }, (_unused, index) => [
+          alphaVersion(index),
+          {
+            "@bcct_tips_prereleases": "https://t.me/bcct_tips_prereleases/1",
+            "@bcct_tips_prelancamentos":
+              "https://t.me/bcct_tips_prelancamentos/1",
+          },
+        ]),
+      );
+    const itemsOf = (lastLength) => [
+      { en: "a".repeat(100), pt: `${"a".repeat(100)} (pt)` },
+      { en: "b".repeat(100), pt: `${"b".repeat(100)} (pt)` },
+      { en: "c".repeat(lastLength), pt: `${"c".repeat(lastLength)} (pt)` },
+    ];
+
+    function visibleOpenings(files, records) {
+      const probe = mkdtempSync(join(tmpdir(), "bcct-caption-probe-"));
+
+      try {
+        for (const [path, text] of Object.entries(files)) {
+          mkdirSync(dirname(join(probe, path)), { recursive: true });
+          writeFileSync(join(probe, path), text);
+        }
+
+        return buildAnnouncements({
+          root: probe,
+          version: STABLE,
+          repository: "owner/repo",
+          records,
+        }).map(({ posts }) => visibleLengthOf(posts[0].caption));
+      } finally {
+        rmSync(probe, { recursive: true, force: true });
+      }
+    }
+
+    function noticeNotes(length) {
+      const [, , , base] = visibleOpenings({
+        [folderFile("stable")]: captionNotes({ items: itemsOf(1) }),
+      });
+
+      return captionNotes({ items: itemsOf(1 + length - base) });
+    }
+
+    function includesNotes(length) {
+      const [base] = visibleOpenings(
+        {
+          ...alphaFiles(),
+          [folderFile("stable")]: captionNotes({ summary: "a" }),
+        },
+        worstRecords(),
+      );
+
+      return captionNotes({ summary: "a".repeat(1 + length - base) });
+    }
+
+    function checkWith(notes, files = {}) {
+      for (const [path, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), text);
+      }
+
+      return runWith(["check-notes"], {
+        env: {
+          PR_BODY: notesBody(notes),
+          PR_BRANCH: `release/v${STABLE}`,
+        },
+      });
+    }
+
+    it("refuses a notice of new ✨ items over 1024 characters", () => {
+      expect(checkWith(noticeNotes(1025))).toEqual({
+        code: 1,
+        out: [],
+        err: [
+          "✗ the opening of @bcct_tips_prelancamentos has 1025 characters, over the 1024 Telegram takes in a caption: list fewer new ✨ items: the stable notice lists 3",
+        ],
+      });
+    });
+
+    it("lets a notice of exactly 1024 characters through", () => {
+      expect(checkWith(noticeNotes(1024)).code).toBe(0);
+    });
+
+    it("refuses an Includes block over 1024 characters", () => {
+      expect(checkWith(includesNotes(1025), alphaFiles())).toEqual({
+        code: 1,
+        out: [],
+        err: [
+          `✗ the opening of @bcct_tips has 1025 characters, over the 1024 Telegram takes in a caption: the Includes list of ${alphaCount} gathered versions pushes it over: shorten the summary`,
+        ],
+      });
+    });
+
+    it("lets an Includes block of exactly 1024 characters through", () => {
+      expect(checkWith(includesNotes(1024), alphaFiles()).code).toBe(0);
+    });
+
+    const demoItemNotes = (length) => {
+      const version = `${STABLE}-alpha.1`;
+      const text = "x".repeat(length);
+
+      return {
+        version,
+        notes: captionNotes({
+          version,
+          items: [{ en: text, pt: "y".repeat(length) }],
+        }).replace(
+          `- ✨ ${text}`,
+          `- ✨ ${text}\n\n  ![demo](${ATTACHMENT("demo")})`,
+        ),
+      };
+    };
+    const checkPrerelease = ({ version, notes }) =>
+      runWith(["check-notes"], {
+        env: { PR_BODY: notesBody(notes), PR_BRANCH: `release/v${version}` },
+      });
+
+    it("refuses a ✨ item with a demo whose caption passes 1024 characters", () => {
+      const result = checkPrerelease(demoItemNotes(1025));
+
+      expect(result.code).toBe(1);
+      expect(result.err).toHaveLength(1);
+      expect(result.err[0]).toMatch(
+        /^✗ the ✨ item ".+" of @bcct_tips_prereleases makes a caption of 1025 characters, over the 1024 Telegram takes$/u,
+      );
+    });
+
+    it("lets a ✨ item caption of exactly 1024 characters through", () => {
+      expect(checkPrerelease(demoItemNotes(1024)).code).toBe(0);
+    });
+
+    it("names the description, not a notes file, when the ✨ items do not pair", () => {
+      const unpaired = captionNotes({ items: itemsOf(1) }).replace(
+        "### 💬 Telegram channel\n",
+        "### 💬 Telegram channel\n\n- ✨ An extra item.\n",
+      );
+
+      expect(checkWith(unpaired)).toEqual({
+        code: 1,
+        out: [],
+        err: [
+          `✗ the release notes of v${STABLE} in the description has 4 ✨ items in en-us and 3 in pt-br, which pair by order`,
+        ],
+      });
+    });
+  });
+
   it("check-notes exits 1 with the problem", () => {
-    expect(runWith(["check-notes"], { env: { PR_BODY: "" } })).toEqual({
+    expect(
+      runWith(["check-notes"], {
+        env: { PR_BODY: "", PR_BRANCH: `release/v${NOTES_VERSION}` },
+      }),
+    ).toEqual({
       code: 1,
       out: [],
       err: [
         `✗ the description needs the notes between one ${NOTES_START} and one ${NOTES_END}`,
       ],
+    });
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["not a version branch", "0033-feature"],
+  ])("check-notes exits 1 when PR_BRANCH is %s", (_case, branch) => {
+    expect(
+      runWith(["check-notes"], {
+        env: { PR_BODY: notesBody(WRITTEN_NOTES), PR_BRANCH: branch },
+      }),
+    ).toEqual({
+      code: 1,
+      out: [],
+      err: [`✗ ${branch} is not a version branch (release/v<version>)`],
     });
   });
 
@@ -861,7 +1165,7 @@ describe("run", () => {
       code: 2,
       out: [],
       err: [
-        "usage: npm run release:pr -- plan|prepare <alpha|beta|rc|stable|version> | check-version (branch in PR_BRANCH) | check-notes (description in PR_BODY)",
+        "usage: npm run release:pr -- plan|prepare <alpha|beta|rc|stable|version> | check-version (branch in PR_BRANCH) | check-notes (description in PR_BODY, branch in PR_BRANCH)",
       ],
     });
   });

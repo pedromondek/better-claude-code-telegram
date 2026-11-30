@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   buildAnnouncements,
+  captionsProblem,
   ghGithub,
   parseNotes,
   parseTelegramLine,
@@ -22,6 +23,7 @@ import {
   updateAlert,
 } from "../release-notes-layout.mjs";
 import { ANNOUNCE_CHANNELS } from "../release.constants.mjs";
+import { visibleLengthOf } from "./fixtures/visible-length.mjs";
 
 const [STABLE_EN, STABLE_PT] = ANNOUNCE_CHANNELS.stable.map(({ chat }) => chat);
 const [PRE_EN, PRE_PT] = ANNOUNCE_CHANNELS.prereleases.map(({ chat }) => chat);
@@ -40,6 +42,16 @@ const GIF_C = "https://github.com/user-attachments/assets/ccc";
 const VIDEO_A = "https://github.com/user-attachments/assets/vaa";
 const VIDEO_C = "https://github.com/user-attachments/assets/vcc";
 const VIDEO_PT = "https://github.com/user-attachments/assets/vpt";
+const OPENING_STABLE_EN = "https://github.com/user-attachments/assets/ose";
+const OPENING_STABLE_PT = "https://github.com/user-attachments/assets/osp";
+const OPENING_PRE_EN = "https://github.com/user-attachments/assets/ope";
+const OPENING_PRE_PT = "https://github.com/user-attachments/assets/opp";
+const OPENINGS = {
+  [STABLE_EN]: OPENING_STABLE_EN,
+  [STABLE_PT]: OPENING_STABLE_PT,
+  [PRE_EN]: OPENING_PRE_EN,
+  [PRE_PT]: OPENING_PRE_PT,
+};
 const NO_EXTRAS = { paragraphs: [] };
 const API = `https://api.telegram.org/bot${TOKEN}`;
 const UNSURE_FIRST_OPENING = `; Telegram may have taken it: if it shows in ${PRE_EN}, dispatch announce-release.yml with resume: v${PRERELEASE},${PRE_EN}=<opening id>:1 (the opening id is the number at the end of its t.me link); if not, run the announcement again`;
@@ -86,11 +98,16 @@ function notesText({
     "O setup ficou mais rápido.",
   ],
   ptFeatures = features,
+  openings = OPENINGS,
 } = {}) {
   const [firstEn, ...restEn] = features;
   const [firstPt, ...restPt] = ptFeatures;
 
   return [
+    ...Object.entries(openings).map(
+      ([chat, url]) => `<!-- opening ${chat}: ${url} -->`,
+    ),
+    "",
     "### 📋 Summary",
     ...summaryEn.map((line) => `- ${line}`),
     "",
@@ -263,14 +280,26 @@ const animations = (captions, gifs) =>
     fileName: "animation.gif",
   }));
 
+const openingPost = (chat, caption) => ({
+  method: "sendAnimation",
+  opening: true,
+  caption,
+  animation: OPENINGS[chat],
+  contentType: "video/mp4",
+  fileName: "animation.mp4",
+});
+
+const demosOf = ({ posts }) =>
+  posts.filter(({ opening: isOpening }) => isOpening !== true);
+
 const PRERELEASE_ANNOUNCEMENTS = [
   {
     chat: PRE_EN,
     language: "en-us",
     posts: [
-      {
-        method: "sendMessage",
-        text: opening({
+      openingPost(
+        PRE_EN,
+        opening({
           marker: "🧪",
           title: `better-claude-code-telegram ${PRERELEASE}`,
           bullets: EN_SUMMARY,
@@ -278,7 +307,7 @@ const PRERELEASE_ANNOUNCEMENTS = [
           language: "en-us",
           tag: "alpha",
         }),
-      },
+      ),
       ...animations(EN_CAPTIONS, [GIF_A, GIF_B]),
     ],
   },
@@ -286,9 +315,9 @@ const PRERELEASE_ANNOUNCEMENTS = [
     chat: PRE_PT,
     language: "pt-br",
     posts: [
-      {
-        method: "sendMessage",
-        text: opening({
+      openingPost(
+        PRE_PT,
+        opening({
           marker: "🧪",
           title: `better-claude-code-telegram ${PRERELEASE}`,
           bullets: PT_SUMMARY,
@@ -296,11 +325,22 @@ const PRERELEASE_ANNOUNCEMENTS = [
           language: "pt-br",
           tag: "alpha",
         }),
-      },
+      ),
       ...animations(PT_CAPTIONS, [GIF_A, GIF_B]),
     ],
   },
 ];
+
+function portugueseSummaryFor(captionLength) {
+  const [, probe] = buildAnnouncements({
+    root: tempRoot({ [PRERELEASE_FILE]: notesText({ summaryPt: ["a"] }) }),
+    version: PRERELEASE,
+    repository: REPO,
+  });
+  const base = visibleLengthOf(probe.posts[0].caption);
+
+  return ["a".repeat(1 + captionLength - base)];
+}
 
 const sentWithId = (count) => ({
   status: 200,
@@ -325,6 +365,21 @@ const openingOf = (messageId, version = "0.2.0") => ({
     message_id: messageId,
     text: `🧪 better-claude-code-telegram ${version}`,
     entities: [
+      {
+        type: "text_link",
+        offset: 0,
+        length: 13,
+        url: `https://github.com/${REPO}/releases/tag/v${version}`,
+      },
+    ],
+  },
+});
+const animationOpeningOf = (messageId, version = "0.2.0") => ({
+  pinned_message: {
+    message_id: messageId,
+    animation: { file_id: "AAA" },
+    caption: `🧪 better-claude-code-telegram ${version}`,
+    caption_entities: [
       {
         type: "text_link",
         offset: 0,
@@ -476,36 +531,23 @@ async function sentPosts(calls) {
     isPost(call.url),
   )) {
     const method = url.slice(url.lastIndexOf("/") + 1);
+    const animation = init.body.get("animation");
+    const replyParameters = init.body.get("reply_parameters");
 
-    if (init.body instanceof FormData) {
-      const animation = init.body.get("animation");
-
-      posts.push({
-        url,
-        method,
-        chat: init.body.get("chat_id"),
-        caption: init.body.get("caption"),
-        parseMode: init.body.get("parse_mode"),
-        replyParameters: JSON.parse(init.body.get("reply_parameters")),
-        animation: {
-          type: animation.type,
-          name: animation.name,
-          bytes: await animation.text(),
-        },
-      });
-    } else {
-      const body = JSON.parse(init.body);
-
-      posts.push({
-        url,
-        method,
-        chat: body.chat_id,
-        text: body.text,
-        parseMode: body.parse_mode,
-        replyParameters: body.reply_parameters,
-        contentType: init.headers["content-type"],
-      });
-    }
+    posts.push({
+      url,
+      method,
+      chat: init.body.get("chat_id"),
+      caption: init.body.get("caption"),
+      parseMode: init.body.get("parse_mode"),
+      replyParameters:
+        replyParameters === null ? undefined : JSON.parse(replyParameters),
+      animation: {
+        type: animation.type,
+        name: animation.name,
+        bytes: await animation.text(),
+      },
+    });
   }
 
   return posts;
@@ -588,7 +630,35 @@ describe("release-announce › notes", () => {
           { text: `✨ ${UPDATE.pt}`, gif: GIF_B, video: null, ...NO_EXTRAS },
         ],
       },
+      openings: OPENINGS,
     });
+  });
+
+  it("reads the opening MP4 of each channel from the opening comments of the notes", () => {
+    const text = notesText({
+      openings: { [PRE_EN]: OPENING_PRE_EN, [STABLE_PT]: OPENING_STABLE_PT },
+    });
+
+    expect(parseNotes(text, PRERELEASE_FILE).openings).toEqual({
+      [PRE_EN]: OPENING_PRE_EN,
+      [STABLE_PT]: OPENING_STABLE_PT,
+    });
+  });
+
+  it("leaves a channel out of openings when its opening comment has no URL", () => {
+    const text = notesText({
+      openings: { [PRE_EN]: "", [PRE_PT]: OPENING_PRE_PT },
+    });
+
+    expect(parseNotes(text, PRERELEASE_FILE).openings).toEqual({
+      [PRE_PT]: OPENING_PRE_PT,
+    });
+  });
+
+  it("gives empty openings when the notes have no opening comment", () => {
+    expect(
+      parseNotes(notesText({ openings: {} }), PRERELEASE_FILE).openings,
+    ).toEqual({});
   });
 
   it("takes as the GIF the first image line indented under the item, after blank lines", () => {
@@ -742,10 +812,10 @@ describe("release-announce › posts of a pre-release", () => {
       repository: REPO,
     });
 
-    expect(announcement.posts[0].text).toContain(
+    expect(announcement.posts[0].caption).toContain(
       `<code>npx @pedromondek/better-claude-code-telegram@${tag}</code>`,
     );
-    expect(announcement.posts[0].text).toContain(
+    expect(announcement.posts[0].caption).toContain(
       `<b>better-claude-code-telegram ${version}</b>`,
     );
   });
@@ -775,9 +845,9 @@ describe("release-announce › posts of a stable version", () => {
       chat: STABLE_EN,
       language: "en-us",
       posts: [
-        {
-          method: "sendMessage",
-          text: opening({
+        openingPost(
+          STABLE_EN,
+          opening({
             marker: "🚀",
             title: `better-claude-code-telegram ${STABLE}`,
             bullets: EN_SUMMARY,
@@ -786,7 +856,7 @@ describe("release-announce › posts of a stable version", () => {
             tag: null,
             includes: STABLE_INCLUDES,
           }),
-        },
+        ),
         ...animations(EN_CAPTIONS, [GIF_A, GIF_B, GIF_C]),
       ],
     });
@@ -794,9 +864,9 @@ describe("release-announce › posts of a stable version", () => {
       chat: STABLE_PT,
       language: "pt-br",
       posts: [
-        {
-          method: "sendMessage",
-          text: opening({
+        openingPost(
+          STABLE_PT,
+          opening({
             marker: "🚀",
             title: `better-claude-code-telegram ${STABLE}`,
             bullets: PT_SUMMARY,
@@ -805,7 +875,7 @@ describe("release-announce › posts of a stable version", () => {
             tag: null,
             includes: STABLE_INCLUDES,
           }),
-        },
+        ),
         ...animations(PT_CAPTIONS, [GIF_A, GIF_B, GIF_C]),
       ],
     });
@@ -822,9 +892,9 @@ describe("release-announce › posts of a stable version", () => {
       chat: PRE_EN,
       language: "en-us",
       posts: [
-        {
-          method: "sendMessage",
-          text: opening({
+        openingPost(
+          PRE_EN,
+          opening({
             marker: "✅",
             title: STABLE,
             bullets: ["• Voice messages are <b>transcribed</b>."],
@@ -832,7 +902,7 @@ describe("release-announce › posts of a stable version", () => {
             language: "en-us",
             tag: null,
           }).replace(`<b>${STABLE}</b>`, `<b>${STABLE}</b> is stable`),
-        },
+        ),
         ...animations(EN_CAPTIONS, [GIF_C]),
       ],
     });
@@ -840,9 +910,9 @@ describe("release-announce › posts of a stable version", () => {
       chat: PRE_PT,
       language: "pt-br",
       posts: [
-        {
-          method: "sendMessage",
-          text: opening({
+        openingPost(
+          PRE_PT,
+          opening({
             marker: "✅",
             title: STABLE,
             bullets: ["• Mensagens de voz são <b>transcritas</b>."],
@@ -850,7 +920,7 @@ describe("release-announce › posts of a stable version", () => {
             language: "pt-br",
             tag: null,
           }).replace(`<b>${STABLE}</b>`, `<b>${STABLE}</b> está estável`),
-        },
+        ),
         ...animations(PT_CAPTIONS, [GIF_C]),
       ],
     });
@@ -877,12 +947,12 @@ describe("release-announce › posts of a stable version", () => {
     });
 
     expect(english.posts).toEqual([
-      {
-        method: "sendMessage",
-        text: expect.stringContaining(
+      openingPost(
+        PRE_EN,
+        expect.stringContaining(
           "\n\n• Voice messages are <b>transcribed</b>.\n• Replies are <b>faster</b>.\n\n",
         ),
-      },
+      ),
       ...animations(EN_CAPTIONS, [GIF_C]),
     ]);
   });
@@ -899,26 +969,26 @@ describe("release-announce › posts of a stable version", () => {
     });
 
     expect(english.posts).toEqual([
-      {
-        method: "sendMessage",
-        text: [
+      openingPost(
+        PRE_EN,
+        [
           `✅ <b>${STABLE}</b> is stable`,
           "",
           `<a href="https://github.com/${REPO}/releases/tag/v${STABLE}">📝 Release notes</a>`,
           "Install: <code>npx @pedromondek/better-claude-code-telegram</code>",
         ].join("\n"),
-      },
+      ),
     ]);
     expect(portuguese.posts).toEqual([
-      {
-        method: "sendMessage",
-        text: [
+      openingPost(
+        PRE_PT,
+        [
           `✅ <b>${STABLE}</b> está estável`,
           "",
           `<a href="https://github.com/${REPO}/releases/tag/v${STABLE}">📝 Notas da versão</a>`,
           "Instalar: <code>npx @pedromondek/better-claude-code-telegram</code>",
         ].join("\n"),
-      },
+      ),
     ]);
   });
 
@@ -931,8 +1001,8 @@ describe("release-announce › posts of a stable version", () => {
       repository: REPO,
     });
 
-    expect(english.posts.map((post) => post.animation ?? null)).toEqual([
-      null,
+    expect(english.posts.map((post) => post.animation)).toEqual([
+      OPENING_PRE_EN,
       GIF_A,
       GIF_B,
       GIF_C,
@@ -960,10 +1030,10 @@ describe("release-announce › the ✨ of the items", () => {
       repository: REPO,
     });
 
-    expect(english.posts[0].text).toContain(
+    expect(english.posts[0].caption).toContain(
       "\n\n• Voice messages are <b>transcribed</b>.\n\n",
     );
-    expect(english.posts[0].text).not.toContain("• ✨");
+    expect(english.posts[0].caption).not.toContain("• ✨");
   });
 
   it("keeps a ✨ in the middle of the item text", () => {
@@ -1020,8 +1090,8 @@ describe("release-announce › the media of the items", () => {
       repository: REPO,
     });
 
-    expect(announcement.posts.map((post) => post.animation ?? null)).toEqual([
-      null,
+    expect(announcement.posts.map((post) => post.animation)).toEqual([
+      OPENING_PRE_EN,
       VIDEO_A,
     ]);
   });
@@ -1120,7 +1190,7 @@ describe("release-announce › the media of the items", () => {
     const posts = await sentPosts(calls);
 
     expect(code).toBe(0);
-    expect(calls[0].url).toBe(VIDEO_A);
+    expect(calls[1].url).toBe(VIDEO_A);
     expect(posts[1].animation).toEqual({
       type: "video/mp4",
       name: "animation.mp4",
@@ -1280,10 +1350,7 @@ describe("release-announce › the MP4 of each language", () => {
       repository: REPO,
     });
 
-    expect(english.posts.map((post) => post.animation ?? null)).toEqual([
-      null,
-      GIF_C,
-    ]);
+    expect(animationsOf(english)).toEqual([GIF_C]);
   });
 });
 
@@ -1292,7 +1359,10 @@ const ALPHA_1 = "0.3.0-alpha.1";
 const ALPHA_2 = "0.3.0-alpha.2";
 const TELEGRAM_EN = "https://t.me/bcct_tips_prereleases/40";
 const TELEGRAM_PT = "https://t.me/bcct_tips_prelancamentos/38";
-const TELEGRAM_LINE = `📣 Telegram: [${PRE_EN}](${TELEGRAM_EN}) · [${PRE_PT}](${TELEGRAM_PT})`;
+const recordOf = (entries) => `<!-- 📣 Telegram: ${entries} -->`;
+const TELEGRAM_LINE = recordOf(
+  `[${PRE_EN}](${TELEGRAM_EN}) · [${PRE_PT}](${TELEGRAM_PT})`,
+);
 
 const folderFile = (name) => `docs/releases/0.3.0/${name}.md`;
 const item = (en, gif, video = null) => ({ en, pt: `${en} (pt)`, gif, video });
@@ -1304,10 +1374,8 @@ const buildAt = (files, version, extra = {}) =>
     repository: REPO,
     ...extra,
   });
-const animationsOf = ({ posts }) =>
-  posts
-    .filter(({ method }) => method === "sendAnimation")
-    .map(({ animation }) => animation);
+const animationsOf = (announcement) =>
+  demosOf(announcement).map(({ animation }) => animation);
 
 describe("release-announce › freshness of the ✨ items", () => {
   it("posts again an item that gained a demo", () => {
@@ -1357,7 +1425,7 @@ describe("release-announce › freshness of the ✨ items", () => {
     );
 
     expect(english.posts).toHaveLength(1);
-    expect(english.posts[0].text).not.toContain("faster");
+    expect(english.posts[0].caption).not.toContain("faster");
   });
 
   it("lists an item without a demo whose text is new", () => {
@@ -1369,7 +1437,7 @@ describe("release-announce › freshness of the ✨ items", () => {
       STABLE,
     );
 
-    expect(english.posts[0].text).toContain("• Replies are much faster.");
+    expect(english.posts[0].caption).toContain("• Replies are much faster.");
   });
 
   it("does not match an item without a demo to one that has a demo", () => {
@@ -1381,7 +1449,7 @@ describe("release-announce › freshness of the ✨ items", () => {
       STABLE,
     );
 
-    expect(english.posts[0].text).toContain("• Replies are faster.");
+    expect(english.posts[0].caption).toContain("• Replies are faster.");
   });
 
   it("takes the MP4 as the demo of an item that has both, so the GIF alone is not the same demo", () => {
@@ -1412,9 +1480,9 @@ describe("release-announce › freshness of the ✨ items", () => {
 
     expect(animationsOf(english)).toEqual([GIF_B]);
     expect(animationsOf(portuguese)).toEqual([GIF_B]);
-    expect(english.posts[0].text).toContain("• <b>Buttons</b> answer");
-    expect(english.posts[0].text).toContain("• The setup is faster.");
-    expect(portuguese.posts[0].text).toContain("• <b>Botões</b> respondem");
+    expect(english.posts[0].caption).toContain("• <b>Buttons</b> answer");
+    expect(english.posts[0].caption).toContain("• The setup is faster.");
+    expect(portuguese.posts[0].caption).toContain("• <b>Botões</b> respondem");
   });
 
   it("posts only the opening when every demo of a pre-release was posted before", () => {
@@ -1494,7 +1562,7 @@ describe("release-announce › the Includes block", () => {
   it("lists the alphas in the opening of the first beta, in both languages", () => {
     const [english, portuguese] = buildAt(stageFiles(), BETA);
 
-    expect(english.posts[0].text).toBe(
+    expect(english.posts[0].caption).toBe(
       opening({
         marker: "🧪",
         title: `better-claude-code-telegram ${BETA}`,
@@ -1505,7 +1573,7 @@ describe("release-announce › the Includes block", () => {
         includes: includesOf(ALPHA_1, ALPHA_2),
       }),
     );
-    expect(portuguese.posts[0].text).toBe(
+    expect(portuguese.posts[0].caption).toBe(
       opening({
         marker: "🧪",
         title: `better-claude-code-telegram ${BETA}`,
@@ -1522,7 +1590,7 @@ describe("release-announce › the Includes block", () => {
   it("shows the Includes block after the summary and before the Release notes link", () => {
     const [english] = buildAt(stageFiles(), BETA);
 
-    expect(english.posts[0].text.split("\n")).toEqual([
+    expect(english.posts[0].caption.split("\n")).toEqual([
       `🧪 <b>better-claude-code-telegram ${BETA}</b>`,
       "",
       ...EN_SUMMARY,
@@ -1546,13 +1614,13 @@ describe("release-announce › the Includes block", () => {
       BETA,
     );
 
-    expect(english.posts[0].text.split("\n").slice(0, 4)).toEqual([
+    expect(english.posts[0].caption.split("\n").slice(0, 4)).toEqual([
       `🧪 <b>better-claude-code-telegram ${BETA}</b>`,
       "",
       "Includes:",
       `• v${ALPHA_1}`,
     ]);
-    expect(english.posts[0].text).not.toContain("\n\n\n");
+    expect(english.posts[0].caption).not.toContain("\n\n\n");
   });
 
   it("lists no Includes for the first alpha and for the later versions of a stage", () => {
@@ -1564,7 +1632,7 @@ describe("release-announce › the Includes block", () => {
     for (const version of [ALPHA_1, "0.3.0-alpha.3", "0.3.0-beta.2"]) {
       const [english] = buildAt(files, version);
 
-      expect(english.posts[0].text).not.toContain("Includes:");
+      expect(english.posts[0].caption).not.toContain("Includes:");
     }
   });
 
@@ -1577,7 +1645,7 @@ describe("release-announce › the Includes block", () => {
       "0.3.0-rc.1",
     );
 
-    expect(english.posts[0].text).toContain(
+    expect(english.posts[0].caption).toContain(
       [
         "Includes:",
         `• v${BETA}`,
@@ -1585,7 +1653,7 @@ describe("release-announce › the Includes block", () => {
         "• v0.3.0-beta.2",
       ].join("\n"),
     );
-    expect(english.posts[0].text).not.toContain(`v${ALPHA_1}`);
+    expect(english.posts[0].caption).not.toContain(`v${ALPHA_1}`);
   });
 
   it("lists every pre-release in the opening of a stable version on the stable channels, in pt-br too", () => {
@@ -1596,10 +1664,10 @@ describe("release-announce › the Includes block", () => {
       STABLE,
     );
 
-    expect(english.posts[0].text).toContain(
+    expect(english.posts[0].caption).toContain(
       `Includes:\n• v${ALPHA_1}\n   <a href="${releaseLink(ALPHA_1)}">🔗 Release</a>\n• v${ALPHA_2}\n   <a href="${releaseLink(ALPHA_2)}">🔗 Release</a>\n• v${BETA}`,
     );
-    expect(portuguese.posts[0].text).toContain("Inclui:\n• v");
+    expect(portuguese.posts[0].caption).toContain("Inclui:\n• v");
   });
 
   it("shows no Includes in the stable news of the pre-release channels", () => {
@@ -1610,10 +1678,10 @@ describe("release-announce › the Includes block", () => {
       STABLE,
     );
 
-    expect(channels[2].posts[0].text).not.toContain("Includes:");
-    expect(channels[3].posts[0].text).not.toContain("Inclui:");
-    expect(channels[2].posts[0].text).toContain("📝 Release notes");
-    expect(channels[3].posts[0].text).toContain("📝 Notas da versão");
+    expect(channels[2].posts[0].caption).not.toContain("Includes:");
+    expect(channels[3].posts[0].caption).not.toContain("Inclui:");
+    expect(channels[2].posts[0].caption).toContain("📝 Release notes");
+    expect(channels[3].posts[0].caption).toContain("📝 Notas da versão");
   });
 });
 
@@ -1638,13 +1706,13 @@ describe("release-announce › the Telegram links of the included versions", () 
       },
     });
 
-    expect(telegramOf(english.posts[0].text, ALPHA_1)).toBe(
+    expect(telegramOf(english.posts[0].caption, ALPHA_1)).toBe(
       `   <a href="${TELEGRAM_EN}">📣 Telegram</a> · <a href="${releaseLink(ALPHA_1)}">🔗 Release</a>`,
     );
-    expect(telegramOf(portuguese.posts[0].text, ALPHA_1)).toBe(
+    expect(telegramOf(portuguese.posts[0].caption, ALPHA_1)).toBe(
       `   <a href="${TELEGRAM_PT}">📣 Telegram</a> · <a href="${releaseLink(ALPHA_1)}">🔗 Release</a>`,
     );
-    expect(telegramOf(english.posts[0].text, ALPHA_2)).toBe(
+    expect(telegramOf(english.posts[0].caption, ALPHA_2)).toBe(
       `   <a href="${releaseLink(ALPHA_2)}">🔗 Release</a>`,
     );
   });
@@ -1656,10 +1724,10 @@ describe("release-announce › the Telegram links of the included versions", () 
       },
     });
 
-    expect(telegramOf(english.posts[0].text, ALPHA_1)).toBe(
+    expect(telegramOf(english.posts[0].caption, ALPHA_1)).toBe(
       `   <a href="${TELEGRAM_EN}">📣 Telegram</a> · <a href="${releaseLink(ALPHA_1)}">🔗 Release</a>`,
     );
-    expect(telegramOf(portuguese.posts[0].text, ALPHA_1)).toBe(
+    expect(telegramOf(portuguese.posts[0].caption, ALPHA_1)).toBe(
       `   <a href="${TELEGRAM_PT}">📣 Telegram</a> · <a href="${releaseLink(ALPHA_1)}">🔗 Release</a>`,
     );
   });
@@ -1674,7 +1742,7 @@ describe("release-announce › the Telegram links of the included versions", () 
       },
     });
 
-    expect(telegramOf(english.posts[0].text, ALPHA_1)).toContain(
+    expect(telegramOf(english.posts[0].caption, ALPHA_1)).toContain(
       'href="https://t.me/bcct_tips/7"',
     );
   });
@@ -1687,13 +1755,13 @@ describe("release-announce › the Telegram links of the included versions", () 
       },
     });
 
-    expect(telegramOf(english.posts[0].text, ALPHA_1)).toBe(
+    expect(telegramOf(english.posts[0].caption, ALPHA_1)).toBe(
       `   <a href="${releaseLink(ALPHA_1)}">🔗 Release</a>`,
     );
-    expect(telegramOf(english.posts[0].text, ALPHA_2)).toBe(
+    expect(telegramOf(english.posts[0].caption, ALPHA_2)).toBe(
       `   <a href="${releaseLink(ALPHA_2)}">🔗 Release</a>`,
     );
-    expect(telegramOf(english.posts[0].text, BETA)).toBe(
+    expect(telegramOf(english.posts[0].caption, BETA)).toBe(
       `   <a href="${releaseLink(BETA)}">🔗 Release</a>`,
     );
   });
@@ -1703,7 +1771,7 @@ describe("release-announce › the Telegram links of the included versions", () 
       records: { [ALPHA_1]: { [PRE_EN]: 'https://t.me/x?a=1&b="2' } },
     });
 
-    expect(english.posts[0].text).toContain(
+    expect(english.posts[0].caption).toContain(
       '<a href="https://t.me/x?a=1&amp;b=&quot;2">📣 Telegram</a>',
     );
   });
@@ -1735,13 +1803,13 @@ describe("release-announce › the Telegram links of the included versions", () 
 
     expect(code).toBe(0);
     expect(github.reads).toEqual([`v${ALPHA_1}`, `v${ALPHA_2}`]);
-    expect(posts[0].text).toContain(
+    expect(posts[0].caption).toContain(
       `<a href="${TELEGRAM_EN}">📣 Telegram</a> · <a href="${releaseLink(ALPHA_1)}">🔗 Release</a>`,
     );
-    expect(posts.find(({ chat }) => chat === PRE_PT).text).toContain(
+    expect(posts.find(({ chat }) => chat === PRE_PT).caption).toContain(
       `<a href="${TELEGRAM_PT}">📣 Telegram</a>`,
     );
-    expect(posts[0].text).not.toContain(
+    expect(posts[0].caption).not.toContain(
       `<a href="${TELEGRAM_EN}">📣 Telegram</a> · <a href="${releaseLink(ALPHA_2)}">`,
     );
   });
@@ -1812,14 +1880,28 @@ describe("release-announce › the Telegram line of a Release", () => {
     });
   });
 
+  it("reads the last record when the notes hold the same line before it", () => {
+    const copy = recordOf(`[${PRE_EN}](https://t.me/bcct_tips_prereleases/1)`);
+
+    expect(
+      parseTelegramLine(
+        `Notes.\n\n\`\`\`\n${copy}\n\`\`\`\n\nMore.\n\n${TELEGRAM_LINE}`,
+      ),
+    ).toEqual({ [PRE_EN]: TELEGRAM_EN, [PRE_PT]: TELEGRAM_PT });
+  });
+
   it.each([
     ["an empty body", ""],
     ["a body without the line", "Notes.\n\n📣 Telegram is nice"],
-    ["the prefix in the middle of a line", `See ${TELEGRAM_LINE}`],
-    ["a line without links", "📣 Telegram: soon"],
+    ["the comment in the middle of a line", `See ${TELEGRAM_LINE}`],
+    ["a comment without links", recordOf("soon")],
     [
       "a link that is not a t.me one",
-      `📣 Telegram: [${PRE_EN}](https://example.com/40)`,
+      recordOf(`[${PRE_EN}](https://example.com/40)`),
+    ],
+    [
+      "the visible line, which is not the record",
+      `Notes.\n\n📣 Telegram: [${PRE_EN}](${TELEGRAM_EN})`,
     ],
   ])("gives an empty object for %s", (_case, body) => {
     expect(parseTelegramLine(body)).toEqual({});
@@ -1833,10 +1915,10 @@ describe("release-announce › the Telegram line of a Release", () => {
         [PRE_EN]: TELEGRAM_EN,
       }),
     ).toBe(
-      `📣 Telegram: [${STABLE_EN}](https://t.me/bcct_tips/7) · [${PRE_EN}](${TELEGRAM_EN}) · [${PRE_PT}](${TELEGRAM_PT})`,
+      `<!-- 📣 Telegram: [${STABLE_EN}](https://t.me/bcct_tips/7) · [${PRE_EN}](${TELEGRAM_EN}) · [${PRE_PT}](${TELEGRAM_PT}) -->`,
     );
     expect(telegramLine({ [PRE_EN]: TELEGRAM_EN })).toBe(
-      `📣 Telegram: [${PRE_EN}](${TELEGRAM_EN})`,
+      `<!-- 📣 Telegram: [${PRE_EN}](${TELEGRAM_EN}) -->`,
     );
   });
 
@@ -2030,14 +2112,24 @@ describe("release-announce › link", () => {
     expect(err).toEqual([]);
   });
 
-  it("merges the existing line with the new links", async () => {
+  it("writes the record as a hidden comment, with no visible Telegram line", async () => {
+    const { github } = await linkWith({ [PRE_EN]: 101 }, "Notes.");
+    const [{ body }] = github.edits;
+
+    expect(body).toBe(
+      `Notes.\n\n<!-- 📣 Telegram: [${PRE_EN}](https://t.me/bcct_tips_prereleases/101) -->`,
+    );
+    expect(body).not.toMatch(/^📣/mu);
+  });
+
+  it("merges the existing record with the new links", async () => {
     const { github } = await linkWith(
       { [PRE_PT]: 104 },
-      `Notes.\n\n📣 Telegram: [${PRE_EN}](${TELEGRAM_EN})`,
+      `Notes.\n\n${recordOf(`[${PRE_EN}](${TELEGRAM_EN})`)}`,
     );
 
     expect(github.edits[0].body).toBe(
-      `Notes.\n\n📣 Telegram: [${PRE_EN}](${TELEGRAM_EN}) · [${PRE_PT}](https://t.me/bcct_tips_prelancamentos/104)`,
+      `Notes.\n\n${recordOf(`[${PRE_EN}](${TELEGRAM_EN}) · [${PRE_PT}](https://t.me/bcct_tips_prelancamentos/104)`)}`,
     );
   });
 
@@ -2048,29 +2140,56 @@ describe("release-announce › link", () => {
     );
 
     expect(github.edits[0].body).toBe(
-      `Notes.\n\n📣 Telegram: [${PRE_EN}](https://t.me/bcct_tips_prereleases/55) · [${PRE_PT}](${TELEGRAM_PT})`,
+      `Notes.\n\n${recordOf(`[${PRE_EN}](https://t.me/bcct_tips_prereleases/55) · [${PRE_PT}](${TELEGRAM_PT})`)}`,
     );
   });
 
-  it("removes the old line with the blank line before it and keeps the text after it", async () => {
+  it("replaces the hidden record of the body on a second link, keeping a single one", async () => {
+    const first = await linkWith({ [PRE_EN]: 101 }, "Notes.");
+    const second = await linkWith(
+      { [PRE_PT]: 104 },
+      first.github.edits[0].body,
+    );
+    const [{ body }] = second.github.edits;
+
+    expect(body.match(/<!-- 📣 Telegram:/gu)).toHaveLength(1);
+    expect(body).toBe(
+      `Notes.\n\n${recordOf(`[${PRE_EN}](https://t.me/bcct_tips_prereleases/101) · [${PRE_PT}](https://t.me/bcct_tips_prelancamentos/104)`)}`,
+    );
+  });
+
+  it("keeps the same line inside the notes and replaces only the last record", async () => {
+    const copy = recordOf(`[${PRE_EN}](https://t.me/bcct_tips_prereleases/1)`);
+    const notes = `Notes.\n\n\`\`\`\n${copy}\n\`\`\`\n\nMore.`;
+    const { github } = await linkWith(
+      { [PRE_PT]: 104 },
+      `${notes}\n\n${recordOf(`[${PRE_EN}](${TELEGRAM_EN})`)}`,
+    );
+
+    expect(github.edits[0].body).toBe(
+      `${notes}\n\n${recordOf(`[${PRE_EN}](${TELEGRAM_EN}) · [${PRE_PT}](https://t.me/bcct_tips_prelancamentos/104)`)}`,
+    );
+  });
+
+  it("removes the old record with the blank line before it and keeps the text after it", async () => {
     const { github } = await linkWith(
       { [PRE_EN]: 55 },
       `A\n\n${TELEGRAM_LINE}\n\nB`,
     );
 
     expect(github.edits[0].body).toBe(
-      `A\n\nB\n\n📣 Telegram: [${PRE_EN}](https://t.me/bcct_tips_prereleases/55) · [${PRE_PT}](${TELEGRAM_PT})`,
+      `A\n\nB\n\n${recordOf(`[${PRE_EN}](https://t.me/bcct_tips_prereleases/55) · [${PRE_PT}](${TELEGRAM_PT})`)}`,
     );
   });
 
-  it("removes the old line of a body with CRLF line ends", async () => {
+  it("removes the old record of a body with CRLF line ends", async () => {
     const { github } = await linkWith(
       { [PRE_EN]: 55 },
       `Notes.\r\n\r\n${TELEGRAM_LINE}`,
     );
 
     expect(github.edits[0].body).toBe(
-      `Notes.\n\n📣 Telegram: [${PRE_EN}](https://t.me/bcct_tips_prereleases/55) · [${PRE_PT}](${TELEGRAM_PT})`,
+      `Notes.\n\n${recordOf(`[${PRE_EN}](https://t.me/bcct_tips_prereleases/55) · [${PRE_PT}](${TELEGRAM_PT})`)}`,
     );
   });
 
@@ -2088,7 +2207,7 @@ describe("release-announce › link", () => {
     const { github } = await linkWith({ [PRE_EN]: 101 }, "");
 
     expect(github.edits[0].body).toBe(
-      `\n\n📣 Telegram: [${PRE_EN}](https://t.me/bcct_tips_prereleases/101)`,
+      `\n\n${recordOf(`[${PRE_EN}](https://t.me/bcct_tips_prereleases/101)`)}`,
     );
   });
 
@@ -2308,23 +2427,569 @@ describe("release-announce › Telegram limits", () => {
     );
   });
 
-  it("throws naming the channel whose opening passes 4096 characters", () => {
-    const long = "a".repeat(4096);
+  const buildPortuguese = (length) =>
+    buildAnnouncements({
+      root: tempRoot({
+        [PRERELEASE_FILE]: notesText({
+          summaryPt: portugueseSummaryFor(length),
+        }),
+      }),
+      version: PRERELEASE,
+      repository: REPO,
+    });
 
+  it("accepts an opening caption of exactly 1024 characters", () => {
+    const [, portuguese] = buildPortuguese(1024);
+
+    expect(visibleLengthOf(portuguese.posts[0].caption)).toBe(1024);
+  });
+
+  it("throws naming the channel whose opening caption passes 1024 characters", () => {
+    expect(() => buildPortuguese(1025)).toThrow(
+      `the opening of ${PRE_PT} has 1025 characters, over the 1024 Telegram takes in a caption: shorten the summary`,
+    );
+  });
+
+  it("throws on the opening of a stable channel that passes 1024 characters", () => {
     expect(() =>
       buildAnnouncements({
         root: tempRoot({
-          [PRERELEASE_FILE]: notesText({ summaryPt: [long] }),
+          [STABLE_FILE]: notesText({
+            features: STABLE_FEATURES,
+            summaryEn: ["a".repeat(1024)],
+          }),
         }),
-        version: PRERELEASE,
+        version: STABLE,
         repository: REPO,
       }),
     ).toThrow(
       new RegExp(
-        `^the opening of ${PRE_PT} has \\d+ characters, over the 4096 Telegram takes$`,
+        `^the opening of ${STABLE_EN} has \\d+ characters, over the 1024 Telegram takes in a caption: shorten the summary$`,
         "u",
       ),
     );
+  });
+});
+
+describe("release-announce › the caption check of the gate", () => {
+  const OVER = (chat, length, source) =>
+    `the opening of ${chat} has ${length} characters, over the 1024 Telegram takes in a caption: ${source}`;
+  const alphas = (count) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_unused, index) => [
+        folderFile(`alpha.${index + 1}`),
+        featuresFile(),
+      ]),
+    );
+  const recordsOf = (count) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_unused, index) => [
+        `0.3.0-alpha.${index + 1}`,
+        { [PRE_EN]: TELEGRAM_EN, [PRE_PT]: TELEGRAM_PT },
+      ]),
+    );
+  const problemOf = ({ files = {}, version, notes, repository = REPO }) =>
+    captionsProblem({
+      root: tempRoot(files),
+      version,
+      notes,
+      repository,
+    });
+  const noticeItems = (lastLength) => [
+    item("a".repeat(100), null),
+    item("b".repeat(100), null),
+    item("c".repeat(lastLength), null),
+  ];
+  const noticeLength = (lastLength, files = {}) => {
+    const [, , , portuguese] = buildAnnouncements({
+      root: tempRoot({
+        ...files,
+        [STABLE_FILE]: notesText({ features: noticeItems(lastLength) }),
+      }),
+      version: STABLE,
+      repository: REPO,
+    });
+
+    return visibleLengthOf(portuguese.posts[0].caption);
+  };
+  const noticeNotes = (length) =>
+    notesText({
+      features: noticeItems(1 + length - noticeLength(1)),
+    });
+  const includesLength = (count, records) => {
+    const [english] = buildAnnouncements({
+      root: tempRoot({
+        ...alphas(count),
+        [STABLE_FILE]: notesText({
+          features: STABLE_FEATURES,
+          summaryEn: ["a"],
+          summaryPt: ["a"],
+        }),
+      }),
+      version: STABLE,
+      repository: REPO,
+      records,
+    });
+
+    return visibleLengthOf(english.posts[0].caption);
+  };
+  const includesNotes = (count, length, records) =>
+    notesText({
+      features: STABLE_FEATURES,
+      summaryEn: ["a".repeat(1 + length - includesLength(count, records))],
+      summaryPt: ["a"],
+    });
+
+  it("lets the notes of a pre-release through", () => {
+    expect(problemOf({ version: PRERELEASE, notes: notesText() })).toBeNull();
+  });
+
+  it("names the summary when the opening of a pre-release passes 1024 characters", () => {
+    expect(
+      problemOf({
+        version: PRERELEASE,
+        notes: notesText({ summaryPt: portugueseSummaryFor(1025) }),
+      }),
+    ).toBe(OVER(PRE_PT, 1025, "shorten the summary"));
+  });
+
+  it("accepts the opening of a pre-release of exactly 1024 characters", () => {
+    expect(
+      problemOf({
+        version: PRERELEASE,
+        notes: notesText({ summaryPt: portugueseSummaryFor(1024) }),
+      }),
+    ).toBeNull();
+  });
+
+  it("does not read the notes file of the version", () => {
+    expect(
+      problemOf({ files: {}, version: PRERELEASE, notes: notesText() }),
+    ).toBeNull();
+  });
+
+  it("names the new ✨ items when the notice of a stable passes 1024 characters", () => {
+    expect(problemOf({ version: STABLE, notes: noticeNotes(1025) })).toBe(
+      OVER(PRE_PT, 1025, "list fewer new ✨ items: the stable notice lists 3"),
+    );
+  });
+
+  it("accepts the notice of a stable of exactly 1024 characters", () => {
+    expect(problemOf({ version: STABLE, notes: noticeNotes(1024) })).toBeNull();
+  });
+
+  it("leaves out of the notice the ✨ items an earlier pre-release posted", () => {
+    const earlier = {
+      [PRERELEASE_FILE]: notesText({ features: noticeItems(1) }),
+    };
+
+    expect(
+      problemOf({
+        files: earlier,
+        version: STABLE,
+        notes: notesText({ features: noticeItems(1 + 1100 - noticeLength(1)) }),
+      }),
+    ).toBeNull();
+  });
+
+  it("names the gathered versions when the Includes block pushes the opening of a stable over 1024 characters", () => {
+    const records = recordsOf(10);
+
+    expect(
+      problemOf({
+        files: alphas(10),
+        version: STABLE,
+        notes: includesNotes(10, 1025, records),
+      }),
+    ).toBe(
+      OVER(
+        STABLE_EN,
+        1025,
+        "the Includes list of 10 gathered versions pushes it over: shorten the summary",
+      ),
+    );
+  });
+
+  it("accepts the opening of a stable with Includes of exactly 1024 characters", () => {
+    expect(
+      problemOf({
+        files: alphas(10),
+        version: STABLE,
+        notes: includesNotes(10, 1024, recordsOf(10)),
+      }),
+    ).toBeNull();
+  });
+
+  it("counts the Telegram link of each gathered version before the announcement knows it", () => {
+    const withoutLinks = includesNotes(10, 1024, {});
+    const [english] = buildAnnouncements({
+      root: tempRoot({ ...alphas(10), [STABLE_FILE]: withoutLinks }),
+      version: STABLE,
+      repository: REPO,
+    });
+
+    expect(visibleLengthOf(english.posts[0].caption)).toBe(1024);
+    expect(
+      problemOf({ files: alphas(10), version: STABLE, notes: withoutLinks }),
+    ).toMatch(
+      new RegExp(
+        `^the opening of ${STABLE_EN} has \\d+ characters, over the 1024 Telegram takes in a caption: the Includes list of 10 gathered versions pushes it over`,
+        "u",
+      ),
+    );
+  });
+
+  it("names the gathered versions when the opening is exactly 1024 characters without the Includes block", () => {
+    const openingWithoutIncludes = (summary) => {
+      const notes = notesText({
+        features: STABLE_FEATURES,
+        summaryEn: [summary],
+        summaryPt: ["a"],
+      });
+      const [english] = buildAnnouncements({
+        root: tempRoot({ [STABLE_FILE]: notes }),
+        version: STABLE,
+        repository: REPO,
+      });
+
+      return { notes, length: visibleLengthOf(english.posts[0].caption) };
+    };
+    const summary = "a".repeat(1 + 1024 - openingWithoutIncludes("a").length);
+    const { notes, length } = openingWithoutIncludes(summary);
+
+    expect(length).toBe(1024);
+    expect(problemOf({ files: alphas(2), version: STABLE, notes })).toMatch(
+      /in a caption: the Includes list of 2 gathered versions pushes it over: shorten the summary$/u,
+    );
+  });
+
+  it("names the summary when the opening is exactly 1025 characters without the Includes block", () => {
+    const notesOf = (summary) =>
+      notesText({
+        features: STABLE_FEATURES,
+        summaryEn: [summary],
+        summaryPt: ["a"],
+      });
+    const [english] = buildAnnouncements({
+      root: tempRoot({ [STABLE_FILE]: notesOf("a") }),
+      version: STABLE,
+      repository: REPO,
+    });
+    const notes = notesOf(
+      "a".repeat(1 + 1025 - visibleLengthOf(english.posts[0].caption)),
+    );
+
+    expect(problemOf({ version: STABLE, notes })).toBe(
+      OVER(STABLE_EN, 1025, "shorten the summary"),
+    );
+    expect(problemOf({ files: alphas(2), version: STABLE, notes })).toMatch(
+      /in a caption: shorten the summary$/u,
+    );
+  });
+
+  it("makes the announcement refuse the same notice with the same words", () => {
+    expect(() =>
+      buildAnnouncements({
+        root: tempRoot({ [STABLE_FILE]: noticeNotes(1025) }),
+        version: STABLE,
+        repository: REPO,
+      }),
+    ).toThrow(
+      OVER(PRE_PT, 1025, "list fewer new ✨ items: the stable notice lists 3"),
+    );
+  });
+
+  it("makes the announcement refuse the same Includes with the same words", () => {
+    const records = recordsOf(10);
+
+    expect(() =>
+      buildAnnouncements({
+        root: tempRoot({
+          ...alphas(10),
+          [STABLE_FILE]: includesNotes(10, 1025, records),
+        }),
+        version: STABLE,
+        repository: REPO,
+        records,
+      }),
+    ).toThrow(
+      OVER(
+        STABLE_EN,
+        1025,
+        "the Includes list of 10 gathered versions pushes it over: shorten the summary",
+      ),
+    );
+  });
+
+  it("refuses the notes without the Portuguese block", () => {
+    expect(() =>
+      problemOf({ version: PRERELEASE, notes: "### 📋 Summary\n- x" }),
+    ).toThrow(
+      `the release notes of v${PRERELEASE} in the description has no ${PORTUGUESE_BLOCK} block`,
+    );
+  });
+});
+
+describe("release-announce › the opening animation", () => {
+  const withOpenings = (openings) =>
+    notesText({ openings, features: STABLE_FEATURES });
+  const missingFor = (file, chat) =>
+    `${file} has no opening animation for ${chat}: attach its MP4 as <!-- opening ${chat}: <url> --> with /release-notes`;
+  const buildFile = (file, text, version) =>
+    buildAnnouncements({
+      root: tempRoot({ [file]: text }),
+      version,
+      repository: REPO,
+    });
+
+  it("sends the opening as an animation with the MP4 of its channel, and each ✨ post without the opening flag", () => {
+    const [english, portuguese] = buildAnnouncements({
+      root: tempRoot(),
+      version: PRERELEASE,
+      repository: REPO,
+    });
+
+    expect(english.posts[0]).toEqual({
+      method: "sendAnimation",
+      opening: true,
+      caption: expect.stringContaining("🧪 <b>better-claude-code-telegram"),
+      animation: OPENING_PRE_EN,
+      contentType: "video/mp4",
+      fileName: "animation.mp4",
+    });
+    expect(portuguese.posts[0].animation).toBe(OPENING_PRE_PT);
+    expect(english.posts.slice(1).map(({ opening: flag }) => flag)).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("throws naming the notes file and the channel when a pre-release channel has no opening MP4", () => {
+    expect(() =>
+      buildFile(
+        PRERELEASE_FILE,
+        notesText({ openings: { [PRE_EN]: OPENING_PRE_EN } }),
+        PRERELEASE,
+      ),
+    ).toThrow(missingFor(PRERELEASE_FILE, PRE_PT));
+  });
+
+  it("throws on the first channel without an opening MP4 when several lack it", () => {
+    expect(() =>
+      buildFile(PRERELEASE_FILE, notesText({ openings: {} }), PRERELEASE),
+    ).toThrow(missingFor(PRERELEASE_FILE, PRE_EN));
+  });
+
+  it("throws when the opening comment of a channel has no URL", () => {
+    expect(() =>
+      buildFile(
+        PRERELEASE_FILE,
+        notesText({
+          openings: { [PRE_EN]: OPENING_PRE_EN, [PRE_PT]: "" },
+        }),
+        PRERELEASE,
+      ),
+    ).toThrow(missingFor(PRERELEASE_FILE, PRE_PT));
+  });
+
+  it("throws when a stable channel has no opening MP4", () => {
+    expect(() =>
+      buildFile(
+        STABLE_FILE,
+        withOpenings({
+          [STABLE_EN]: OPENING_STABLE_EN,
+          [PRE_EN]: OPENING_PRE_EN,
+          [PRE_PT]: OPENING_PRE_PT,
+        }),
+        STABLE,
+      ),
+    ).toThrow(missingFor(STABLE_FILE, STABLE_PT));
+  });
+
+  it("throws when only the stable news of a pre-release channel has no opening MP4", () => {
+    expect(() =>
+      buildFile(
+        STABLE_FILE,
+        withOpenings({
+          [STABLE_EN]: OPENING_STABLE_EN,
+          [STABLE_PT]: OPENING_STABLE_PT,
+          [PRE_EN]: OPENING_PRE_EN,
+        }),
+        STABLE,
+      ),
+    ).toThrow(missingFor(STABLE_FILE, PRE_PT));
+  });
+
+  it("needs no opening MP4 of the stable channels in a pre-release", () => {
+    const announcements = buildFile(
+      PRERELEASE_FILE,
+      notesText({
+        openings: { [PRE_EN]: OPENING_PRE_EN, [PRE_PT]: OPENING_PRE_PT },
+      }),
+      PRERELEASE,
+    );
+
+    expect(announcements.map(({ chat }) => chat)).toEqual([PRE_EN, PRE_PT]);
+  });
+
+  it("sends the stable news of a pre-release channel as an animation with the MP4 of that channel", () => {
+    const [, , english, portuguese] = buildAnnouncements({
+      root: tempRoot(stableFiles()),
+      version: STABLE,
+      repository: REPO,
+    });
+
+    expect(english.posts[0]).toMatchObject({
+      method: "sendAnimation",
+      opening: true,
+      animation: OPENING_PRE_EN,
+    });
+    expect(portuguese.posts[0]).toMatchObject({
+      method: "sendAnimation",
+      opening: true,
+      animation: OPENING_PRE_PT,
+    });
+  });
+
+  it("fails before any request when a channel has no opening MP4", async () => {
+    const { code, err, calls } = await announceWith({
+      root: tempRoot({
+        [PRERELEASE_FILE]: notesText({
+          openings: { [PRE_EN]: OPENING_PRE_EN },
+        }),
+      }),
+    });
+
+    expect(code).toBe(1);
+    expect(calls).toEqual([]);
+    expect(err).toEqual([`✗ ${missingFor(PRERELEASE_FILE, PRE_PT)}`]);
+  });
+
+  it("refuses with --print a channel without its opening MP4, printing nothing", async () => {
+    const { code, out, err, calls } = await announceWith({
+      args: ["--print"],
+      root: tempRoot({
+        [PRERELEASE_FILE]: notesText({
+          openings: { [PRE_EN]: OPENING_PRE_EN },
+        }),
+      }),
+    });
+
+    expect(code).toBe(1);
+    expect(out).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(err).toEqual([`✗ ${missingFor(PRERELEASE_FILE, PRE_PT)}`]);
+  });
+
+  it("refuses with --print an opening caption of 1025 characters, printing nothing", async () => {
+    const { code, out, err, calls } = await announceWith({
+      args: ["--print"],
+      root: tempRoot({
+        [PRERELEASE_FILE]: notesText({
+          summaryPt: portugueseSummaryFor(1025),
+        }),
+      }),
+    });
+
+    expect(code).toBe(1);
+    expect(out).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(err).toEqual([
+      `✗ the opening of ${PRE_PT} has 1025 characters, over the 1024 Telegram takes in a caption: shorten the summary`,
+    ]);
+  });
+
+  it("downloads once an opening MP4 that two channels share", async () => {
+    const { code, calls } = await announceWith({
+      root: tempRoot({
+        [PRERELEASE_FILE]: notesText({
+          openings: { [PRE_EN]: OPENING_PRE_EN, [PRE_PT]: OPENING_PRE_EN },
+        }),
+      }),
+    });
+    const posts = await sentPosts(calls);
+
+    expect(code).toBe(0);
+    expect(calls.filter(({ url }) => url === OPENING_PRE_EN)).toHaveLength(1);
+    expect(
+      posts.filter(
+        ({ animation }) => animation.bytes === `bytes of ${OPENING_PRE_EN}`,
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("names the first channel of a shared opening MP4 that does not download", async () => {
+    const { code, err } = await announceWith({
+      root: tempRoot({
+        [PRERELEASE_FILE]: notesText({
+          openings: { [PRE_EN]: OPENING_PRE_EN, [PRE_PT]: OPENING_PRE_EN },
+        }),
+      }),
+      fetch: { gifStatus: (url) => (url === OPENING_PRE_EN ? 404 : 200) },
+    });
+
+    expect(code).toBe(1);
+    expect(err).toEqual([
+      `✗ could not download the animation ${OPENING_PRE_EN} for ${PRE_EN}: 404`,
+    ]);
+  });
+
+  it("names the channel whose opening MP4 does not download, before any post", async () => {
+    const { code, err, calls } = await announceWith({
+      fetch: { gifStatus: (url) => (url === OPENING_PRE_PT ? 502 : 200) },
+    });
+
+    expect(code).toBe(1);
+    expect(telegramCalls(calls)).toEqual([]);
+    expect(err).toEqual([
+      `✗ could not download the animation ${OPENING_PRE_PT} for ${PRE_PT}: 502`,
+    ]);
+  });
+
+  it("sends the opening request without reply_parameters and with the animation blob", async () => {
+    const { calls } = await announceWith();
+    const [openingRequest] = telegramCalls(calls);
+
+    expect(openingRequest.url).toBe(`${API}/sendAnimation`);
+    expect(openingRequest.init.method).toBe("POST");
+    expect(openingRequest.init.body).toBeInstanceOf(FormData);
+    expect(openingRequest.init.body.has("reply_parameters")).toBe(false);
+    expect(openingRequest.init.body.get("chat_id")).toBe(PRE_EN);
+    expect(openingRequest.init.body.get("parse_mode")).toBe("HTML");
+    expect(openingRequest.init.body.get("caption")).toBe(
+      PRERELEASE_ANNOUNCEMENTS[0].posts[0].caption,
+    );
+
+    const blob = openingRequest.init.body.get("animation");
+
+    expect(blob.type).toBe("video/mp4");
+    expect(blob.name).toBe("animation.mp4");
+    expect(await blob.text()).toBe(`bytes of ${OPENING_PRE_EN}`);
+  });
+
+  it("sends each ✨ request as a reply to the id of the opening animation", async () => {
+    const { calls } = await announceWith();
+    const [, first, second] = telegramCalls(calls);
+
+    expect(JSON.parse(first.init.body.get("reply_parameters"))).toEqual({
+      message_id: 101,
+    });
+    expect(JSON.parse(second.init.body.get("reply_parameters"))).toEqual({
+      message_id: 101,
+    });
+  });
+
+  it("sends the opening request on DRY_RUN=1 to the test channel under the channel line", async () => {
+    const { calls } = await announceWith({
+      env: { DRY_RUN: "1", TELEGRAM_TEST_CHANNEL: TEST_CHANNEL },
+    });
+    const [openingRequest] = telegramCalls(calls);
+
+    expect(openingRequest.init.body.get("chat_id")).toBe(TEST_CHANNEL);
+    expect(openingRequest.init.body.get("caption")).toBe(
+      `[${PRE_EN}]\n${PRERELEASE_ANNOUNCEMENTS[0].posts[0].caption}`,
+    );
+    expect(openingRequest.init.body.has("reply_parameters")).toBe(false);
   });
 });
 
@@ -2341,18 +3006,23 @@ describe("release-announce › --print", () => {
     expect(sleeps).toEqual([]);
     expect(out).toEqual(
       PRERELEASE_ANNOUNCEMENTS.flatMap(({ chat, posts }) =>
-        posts.map((post) =>
-          post.method === "sendMessage"
-            ? `${chat} · sendMessage\n${post.text}\n`
-            : `${chat} · sendAnimation · ${post.animation} · reply to the opening\n${post.caption}\n`,
+        posts.map(
+          (post) =>
+            `${chat} · sendAnimation · ${post.animation} · ${post.opening === true ? "opening" : "reply to the opening"}\n${post.caption}\n`,
         ),
       ),
     );
   });
 
-  it("marks each GIF line as a reply to the opening, and never the opening itself", async () => {
+  it("prints the opening with its MP4 and the opening mark, and each GIF as a reply to it", async () => {
     const { out } = await announceWith({ args: ["--print"] });
 
+    expect(out[0].split("\n")[0]).toBe(
+      `${PRE_EN} · sendAnimation · ${OPENING_PRE_EN} · opening`,
+    );
+    expect(out[0]).toBe(
+      `${PRE_EN} · sendAnimation · ${OPENING_PRE_EN} · opening\n${PRERELEASE_ANNOUNCEMENTS[0].posts[0].caption}\n`,
+    );
     expect(out[0]).not.toContain("reply to the opening");
     expect(out[1].split("\n")[0]).toBe(
       `${PRE_EN} · sendAnimation · ${GIF_A} · reply to the opening`,
@@ -2390,21 +3060,23 @@ describe("release-announce › --print", () => {
 });
 
 describe("release-announce › posting", () => {
-  it("downloads each GIF once before the first post, then posts every channel in turn as HTML and multipart", async () => {
+  it("downloads each animation once before the first post, then posts every channel in turn as HTML and multipart", async () => {
     const { code, out, err, calls } = await announceWith();
     const posts = await sentPosts(calls);
 
     expect(err).toEqual([]);
     expect(code).toBe(0);
     expect(calls.map(({ url }) => url)).toEqual([
+      OPENING_PRE_EN,
       GIF_A,
       GIF_B,
-      `${API}/sendMessage`,
+      OPENING_PRE_PT,
+      `${API}/sendAnimation`,
       `${API}/sendAnimation`,
       `${API}/sendAnimation`,
       `${API}/getChat`,
       `${API}/pinChatMessage`,
-      `${API}/sendMessage`,
+      `${API}/sendAnimation`,
       `${API}/sendAnimation`,
       `${API}/sendAnimation`,
       `${API}/getChat`,
@@ -2412,12 +3084,17 @@ describe("release-announce › posting", () => {
     ]);
     expect(posts.slice(0, 3)).toEqual([
       {
-        url: `${API}/sendMessage`,
-        method: "sendMessage",
+        url: `${API}/sendAnimation`,
+        method: "sendAnimation",
         chat: PRE_EN,
-        text: PRERELEASE_ANNOUNCEMENTS[0].posts[0].text,
+        caption: PRERELEASE_ANNOUNCEMENTS[0].posts[0].caption,
         parseMode: "HTML",
-        contentType: "application/json",
+        replyParameters: undefined,
+        animation: {
+          type: "video/mp4",
+          name: "animation.mp4",
+          bytes: `bytes of ${OPENING_PRE_EN}`,
+        },
       },
       {
         url: `${API}/sendAnimation`,
@@ -2440,8 +3117,8 @@ describe("release-announce › posting", () => {
       PRE_PT,
     ]);
     expect(posts[4].animation.bytes).toBe(`bytes of ${GIF_A}`);
-    expect(calls[2].init.method).toBe("POST");
-    expect(calls[3].init.method).toBe("POST");
+    expect(telegramCalls(calls)[0].init.method).toBe("POST");
+    expect(telegramCalls(calls)[1].init.method).toBe("POST");
     expect(out).toEqual([
       `✓ ${PRE_EN}: 3 posts, opening pinned`,
       `✓ ${PRE_PT}: 3 posts, opening pinned`,
@@ -2458,7 +3135,7 @@ describe("release-announce › posting", () => {
         replyParameters,
       })),
     ).toEqual([
-      { method: "sendMessage", chat: PRE_EN, replyParameters: undefined },
+      { method: "sendAnimation", chat: PRE_EN, replyParameters: undefined },
       {
         method: "sendAnimation",
         chat: PRE_EN,
@@ -2469,7 +3146,7 @@ describe("release-announce › posting", () => {
         chat: PRE_EN,
         replyParameters: { message_id: 101 },
       },
-      { method: "sendMessage", chat: PRE_PT, replyParameters: undefined },
+      { method: "sendAnimation", chat: PRE_PT, replyParameters: undefined },
       {
         method: "sendAnimation",
         chat: PRE_PT,
@@ -2499,10 +3176,9 @@ describe("release-announce › posting", () => {
         target: (caption ?? "").split("\n")[0],
       })),
     ).toEqual([
-      { chat: TEST_CHANNEL, replyParameters: undefined, target: "" },
       {
         chat: TEST_CHANNEL,
-        replyParameters: { message_id: 101 },
+        replyParameters: undefined,
         target: `[${PRE_EN}]`,
       },
       {
@@ -2510,7 +3186,16 @@ describe("release-announce › posting", () => {
         replyParameters: { message_id: 101 },
         target: `[${PRE_EN}]`,
       },
-      { chat: TEST_CHANNEL, replyParameters: undefined, target: "" },
+      {
+        chat: TEST_CHANNEL,
+        replyParameters: { message_id: 101 },
+        target: `[${PRE_EN}]`,
+      },
+      {
+        chat: TEST_CHANNEL,
+        replyParameters: undefined,
+        target: `[${PRE_PT}]`,
+      },
       {
         chat: TEST_CHANNEL,
         replyParameters: { message_id: 104 },
@@ -2533,9 +3218,11 @@ describe("release-announce › posting", () => {
 
     expect(code).toBe(1);
     expect(calls.map(({ url }) => url)).toEqual([
+      OPENING_PRE_EN,
       GIF_A,
       GIF_B,
-      `${API}/sendMessage`,
+      OPENING_PRE_PT,
+      `${API}/sendAnimation`,
     ]);
     expect(out).toEqual([]);
     expect(err).toEqual([
@@ -2560,6 +3247,25 @@ describe("release-announce › posting", () => {
     expect(sleeps).toEqual([1000, 1000, 1000, 1000]);
   });
 
+  const emojiCaption = (count) => () =>
+    buildAnnouncements({
+      root: tempRoot({
+        [PRERELEASE_FILE]: notesText({
+          features: [{ en: "😀".repeat(count), pt: "Curto.", gif: GIF_A }],
+        }),
+      }),
+      version: PRERELEASE,
+      repository: REPO,
+    });
+
+  it("accepts a caption of 1024 emoji, counted in code points as Telegram does", () => {
+    expect(emojiCaption(1024)).not.toThrow();
+  });
+
+  it("refuses a caption of 1025 emoji, counted in code points as Telegram does", () => {
+    expect(emojiCaption(1025)).toThrow("makes a caption of 1025 characters");
+  });
+
   it("fails on DRY_RUN=1 when the channel line pushes a caption over 1024, before any request", async () => {
     const root = tempRoot({
       [PRERELEASE_FILE]: notesText({
@@ -2580,24 +3286,36 @@ describe("release-announce › posting", () => {
     expect(real.code).toBe(0);
   });
 
-  it("fails on DRY_RUN=1 when the channel line pushes an opening over 4096, before any request", async () => {
-    const files = (bullet) => ({
-      [PRERELEASE_FILE]: notesText({ summaryPt: [bullet] }),
+  it("fails on DRY_RUN=1 when the channel line makes a caption of exactly 1025 characters", async () => {
+    const root = tempRoot({
+      [PRERELEASE_FILE]: notesText({
+        features: [
+          {
+            en: "a".repeat(1025 - PRE_EN.length - 3),
+            pt: "Curto.",
+            gif: GIF_A,
+          },
+        ],
+      }),
     });
-    const overflow = (() => {
-      try {
-        buildAnnouncements({
-          root: tempRoot(files("a".repeat(4096))),
-          version: PRERELEASE,
-          repository: REPO,
-        });
-      } catch (error) {
-        return Number(/has (\d+) characters/u.exec(error.message)[1]);
-      }
+    const dry = await announceWith({
+      root,
+      env: { DRY_RUN: "1", TELEGRAM_TEST_CHANNEL: TEST_CHANNEL },
+    });
 
-      return 0;
-    })();
-    const root = tempRoot(files("a".repeat(4096 * 2 - overflow - 5)));
+    expect(dry.code).toBe(1);
+    expect(dry.calls).toEqual([]);
+    expect(dry.err).toEqual([
+      `✗ the dry run of ${PRE_EN} makes a caption of 1025 characters, over the 1024 Telegram takes`,
+    ]);
+  });
+
+  it("fails on DRY_RUN=1 when the channel line pushes an opening caption over 1024, before any request", async () => {
+    const root = tempRoot({
+      [PRERELEASE_FILE]: notesText({
+        summaryPt: portugueseSummaryFor(1024),
+      }),
+    });
     const dry = await announceWith({
       root,
       env: { DRY_RUN: "1", TELEGRAM_TEST_CHANNEL: TEST_CHANNEL },
@@ -2607,9 +3325,24 @@ describe("release-announce › posting", () => {
     expect(dry.code).toBe(1);
     expect(dry.calls).toEqual([]);
     expect(dry.err).toEqual([
-      `✗ the dry run of ${PRE_PT} makes an opening of ${4096 - 5 + PRE_PT.length + 3} characters, over the 4096 Telegram takes`,
+      `✗ the dry run of ${PRE_PT} makes an opening of ${1024 + PRE_PT.length + 3} characters, over the 1024 Telegram takes`,
     ]);
     expect(real.code).toBe(0);
+  });
+
+  it("accepts on DRY_RUN=1 an opening caption that fits 1024 with the channel line", async () => {
+    const root = tempRoot({
+      [PRERELEASE_FILE]: notesText({
+        summaryPt: portugueseSummaryFor(1024 - PRE_PT.length - 3),
+      }),
+    });
+    const { code, err } = await announceWith({
+      root,
+      env: { DRY_RUN: "1", TELEGRAM_TEST_CHANNEL: TEST_CHANNEL },
+    });
+
+    expect(err).toEqual([]);
+    expect(code).toBe(0);
   });
 
   it("sends every post to TELEGRAM_TEST_CHANNEL on DRY_RUN=1, each under a first line naming its channel", async () => {
@@ -2622,12 +3355,12 @@ describe("release-announce › posting", () => {
     expect(posts.map(({ chat }) => chat)).toEqual(
       Array.from({ length: 6 }, () => TEST_CHANNEL),
     );
-    expect(posts[0].text).toBe(
-      `[${PRE_EN}]\n${PRERELEASE_ANNOUNCEMENTS[0].posts[0].text}`,
+    expect(posts[0].caption).toBe(
+      `[${PRE_EN}]\n${PRERELEASE_ANNOUNCEMENTS[0].posts[0].caption}`,
     );
     expect(posts[1].caption).toBe(`[${PRE_EN}]\n${EN_CAPTIONS[GIF_A]}`);
-    expect(posts[3].text).toBe(
-      `[${PRE_PT}]\n${PRERELEASE_ANNOUNCEMENTS[1].posts[0].text}`,
+    expect(posts[3].caption).toBe(
+      `[${PRE_PT}]\n${PRERELEASE_ANNOUNCEMENTS[1].posts[0].caption}`,
     );
     expect(sleeps).toEqual([1000, 1000, 1000, 1000, 1000]);
     expect(out).toEqual([
@@ -2689,8 +3422,8 @@ describe("release-announce › Telegram answers", () => {
     expect(code).toBe(0);
     expect(sleeps[0]).toBe(5000);
     expect(
-      calls.filter(({ url }) => url === `${API}/sendMessage`),
-    ).toHaveLength(3);
+      calls.filter(({ url }) => url === `${API}/sendAnimation`),
+    ).toHaveLength(7);
   });
 
   it("fails with the description after 3 retries of a 429", async () => {
@@ -2712,7 +3445,7 @@ describe("release-announce › Telegram answers", () => {
     expect(sleeps).toEqual([2000, 2000, 2000]);
     expect(out).toEqual([]);
     expect(err).toEqual([
-      `✗ Telegram answered 429 to sendMessage for ${PRE_EN}: Too Many Requests: retry after 2`,
+      `✗ Telegram answered 429 to sendAnimation for ${PRE_EN}: Too Many Requests: retry after 2`,
     ]);
   });
 
@@ -2729,7 +3462,7 @@ describe("release-announce › Telegram answers", () => {
     expect(code).toBe(1);
     expect(telegramCalls(calls)).toHaveLength(1);
     expect(err).toEqual([
-      `✗ Telegram answered 429 to sendMessage for ${PRE_EN}: Too Many Requests`,
+      `✗ Telegram answered 429 to sendAnimation for ${PRE_EN}: Too Many Requests`,
     ]);
   });
 
@@ -2746,7 +3479,7 @@ describe("release-announce › Telegram answers", () => {
     expect(code).toBe(1);
     expect(telegramCalls(calls)).toHaveLength(1);
     expect(err).toEqual([
-      `✗ Telegram answered 400 to sendMessage for ${PRE_EN}: Bad Request: chat not found`,
+      `✗ Telegram answered 400 to sendAnimation for ${PRE_EN}: Bad Request: chat not found`,
     ]);
   });
 
@@ -2762,7 +3495,7 @@ describe("release-announce › Telegram answers", () => {
 
     expect(code).toBe(1);
     expect(err).toEqual([
-      `✗ Telegram answered 200 to sendMessage for ${PRE_EN}: Odd${UNSURE_FIRST_OPENING}`,
+      `✗ Telegram answered 200 to sendAnimation for ${PRE_EN}: Odd${UNSURE_FIRST_OPENING}`,
     ]);
   });
 
@@ -2777,7 +3510,7 @@ describe("release-announce › Telegram answers", () => {
 
       expect(code).toBe(1);
       expect(err).toEqual([
-        `✗ Telegram answered 502 to sendMessage for ${PRE_EN}: Bad Gateway`,
+        `✗ Telegram answered 502 to sendAnimation for ${PRE_EN}: Bad Gateway`,
       ]);
     },
   );
@@ -2788,7 +3521,12 @@ describe("release-announce › Telegram answers", () => {
     });
 
     expect(code).toBe(1);
-    expect(calls.map(({ url }) => url)).toEqual([GIF_A, GIF_B]);
+    expect(calls.map(({ url }) => url)).toEqual([
+      OPENING_PRE_EN,
+      GIF_A,
+      GIF_B,
+      OPENING_PRE_PT,
+    ]);
     expect(err).toEqual([
       `✗ could not download the animation ${GIF_A} for ${PRE_EN}: 404`,
     ]);
@@ -2831,7 +3569,12 @@ describe("release-announce › Telegram answers", () => {
     });
 
     expect(code).toBe(1);
-    expect(calls.map(({ url }) => url)).toEqual([GIF_A, VIDEO_PT]);
+    expect(calls.map(({ url }) => url)).toEqual([
+      OPENING_PRE_EN,
+      GIF_A,
+      OPENING_PRE_PT,
+      VIDEO_PT,
+    ]);
     expect(out).toEqual([]);
     expect(err).toEqual([
       `✗ could not download the animation ${VIDEO_PT} for ${PRE_PT}: 502`,
@@ -2848,7 +3591,12 @@ describe("release-announce › Telegram answers", () => {
     });
 
     expect(code).toBe(1);
-    expect(calls.map(({ url }) => url)).toEqual([GIF_A, GIF_B]);
+    expect(calls.map(({ url }) => url)).toEqual([
+      OPENING_PRE_EN,
+      GIF_A,
+      GIF_B,
+      OPENING_PRE_PT,
+    ]);
     expect(err).toEqual([
       `✗ the animation ${GIF_B} for ${PRE_EN} has ${limit + 1} bytes, over the ${limit} Telegram takes`,
     ]);
@@ -2871,14 +3619,14 @@ describe("release-announce › Telegram answers", () => {
   it("hides the token when the request itself fails with the URL in the message", async () => {
     const { code, err } = await announceWith({
       fetch: {
-        failWith: new TypeError(`fetch failed for ${API}/sendMessage`),
+        failWith: new TypeError(`fetch failed for ${API}/sendAnimation`),
         failOn: (url) => url.startsWith(API),
       },
     });
 
     expect(code).toBe(1);
     expect(err).toEqual([
-      `✗ could not reach Telegram for sendMessage to ${PRE_EN}: fetch failed for https://api.telegram.org/bot***/sendMessage${UNSURE_FIRST_OPENING}`,
+      `✗ could not reach Telegram for sendAnimation to ${PRE_EN}: fetch failed for https://api.telegram.org/bot***/sendAnimation${UNSURE_FIRST_OPENING}`,
     ]);
     expect(err.join("\n")).not.toContain(TOKEN);
   });
@@ -2894,7 +3642,7 @@ describe("release-announce › Telegram answers", () => {
     });
 
     expect(err).toEqual([
-      `✗ Telegram answered 401 to sendMessage for ${PRE_EN}: Unauthorized ***`,
+      `✗ Telegram answered 401 to sendAnimation for ${PRE_EN}: Unauthorized ***`,
     ]);
   });
 });
@@ -3029,6 +3777,49 @@ describe("release-announce › pin", () => {
     expect(out[0]).toBe(
       `✓ ${PRE_EN}: 3 posts, opening kept, v${BETA} is pinned`,
     );
+  });
+
+  it("unpins the animation opening of an older version, read from its caption_entities", async () => {
+    const { calls } = await announceWith({
+      fetch: { pinning: pinnedIn(animationOpeningOf(55)) },
+    });
+
+    expect(pinCalls(calls).slice(0, 3)).toEqual([
+      { method: "getChat", chat: PRE_EN },
+      { method: "unpinChatMessage", chat: PRE_EN, messageId: 55 },
+      {
+        method: "pinChatMessage",
+        chat: PRE_EN,
+        messageId: 101,
+        disableNotification: true,
+      },
+    ]);
+  });
+
+  it("keeps the animation opening of a newer version, read from its caption_entities", async () => {
+    const { code, out, calls } = await announceWith({
+      fetch: { pinning: pinnedIn(animationOpeningOf(120, "1.0.0")) },
+    });
+
+    expect(code).toBe(0);
+    expect(
+      pinCalls(calls).filter(({ method }) => method !== "getChat"),
+    ).toEqual([]);
+    expect(out).toEqual([
+      `✓ ${PRE_EN}: 3 posts, opening kept, v1.0.0 is pinned`,
+      `✓ ${PRE_PT}: 3 posts, opening kept, v1.0.0 is pinned`,
+    ]);
+  });
+
+  it("replaces an animation opening of the same version", async () => {
+    const { calls } = await announceWith({
+      fetch: { pinning: pinnedIn(animationOpeningOf(90, PRERELEASE)) },
+    });
+
+    expect(pinCalls(calls).slice(0, 2)).toEqual([
+      { method: "getChat", chat: PRE_EN },
+      { method: "unpinChatMessage", chat: PRE_EN, messageId: 90 },
+    ]);
   });
 
   it("replaces another opening of the same version", async () => {
@@ -3228,7 +4019,7 @@ describe("release-announce › resume", () => {
     });
 
     expect(err).toEqual([
-      `✗ Telegram answered 400 to sendMessage for ${PRE_EN}: Bad Request`,
+      `✗ Telegram answered 400 to sendAnimation for ${PRE_EN}: Bad Request`,
     ]);
   });
 
@@ -3341,7 +4132,7 @@ describe("release-announce › resume", () => {
     });
 
     expect(err).toEqual([
-      `✗ could not read the answer of Telegram to sendMessage for ${PRE_PT}: terminated; Telegram may have taken it: if it shows in ${PRE_PT}, dispatch announce-release.yml with resume: ${V},${PRE_EN}=done,${PRE_PT}=<opening id>:1 (the opening id is the number at the end of its t.me link); if not, resume: ${V},${PRE_EN}=done`,
+      `✗ could not read the answer of Telegram to sendAnimation for ${PRE_PT}: terminated; Telegram may have taken it: if it shows in ${PRE_PT}, dispatch announce-release.yml with resume: ${V},${PRE_EN}=done,${PRE_PT}=<opening id>:1 (the opening id is the number at the end of its t.me link); if not, resume: ${V},${PRE_EN}=done`,
     ]);
   });
 
@@ -3363,7 +4154,7 @@ describe("release-announce › resume", () => {
     const finished = `v${STABLE},${STABLE_EN}=done,${STABLE_PT}=done`;
 
     expect(err).toEqual([
-      `✗ could not read the answer of Telegram to sendMessage for ${PRE_EN}: terminated; Telegram may have taken it: if it shows in ${PRE_EN}, dispatch announce-release.yml with resume: ${finished},${PRE_EN}=<opening id>:1 (the opening id is the number at the end of its t.me link); if not, resume: ${finished}`,
+      `✗ could not read the answer of Telegram to sendAnimation for ${PRE_EN}: terminated; Telegram may have taken it: if it shows in ${PRE_EN}, dispatch announce-release.yml with resume: ${finished},${PRE_EN}=<opening id>:1 (the opening id is the number at the end of its t.me link); if not, resume: ${finished}`,
     ]);
   });
 

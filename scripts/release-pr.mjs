@@ -2,6 +2,9 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { REPOSITORY } from "../npm/shim/shim.constants.mjs";
+import { markdownRenderer } from "./patch-notes.mjs";
+import { captionsProblem } from "./release-announce.mjs";
 import {
   checkOrder,
   gatheredVersions,
@@ -13,8 +16,11 @@ import {
   DRAFT_MARK,
   ENGLISH_BLOCK,
   PORTUGUESE_BLOCK,
+  notesPath,
   notesSkeleton,
+  withoutComments,
 } from "./release-notes-layout.mjs";
+import { TOP_IMAGE, openingProblem } from "./release-opening.mjs";
 import { NPM_REGISTRY } from "./release.constants.mjs";
 import {
   STAGES,
@@ -36,7 +42,7 @@ const BASE_BRANCH = "main";
 const NOTES_CHECK = "Release notes";
 const MARKERS_PROBLEM = `the description needs the notes between one ${NOTES_START} and one ${NOTES_END}`;
 const USAGE =
-  "usage: npm run release:pr -- plan|prepare <alpha|beta|rc|stable|version> | check-version (branch in PR_BRANCH) | check-notes (description in PR_BODY)";
+  "usage: npm run release:pr -- plan|prepare <alpha|beta|rc|stable|version> | check-version (branch in PR_BRANCH) | check-notes (description in PR_BODY, branch in PR_BRANCH)";
 const RELEASE_BRANCH = /^release\/v(.+)$/u;
 const APPROVAL_WAIT = "waits for your approval in Review deployments";
 const APPROVAL_SKIP = "opens the pull request without approval";
@@ -46,13 +52,6 @@ const CREATE_COMMIT =
 
 export function releaseBranch(version) {
   return `release/v${version}`;
-}
-
-export function notesPath(version) {
-  const { major, minor, patch, stage, number } = parseVersion(version);
-  const name = stage === null ? "stable" : `${stage}.${number}`;
-
-  return `docs/releases/${major}.${minor}.${patch}/${name}.md`;
 }
 
 export function draftFromCliff(text) {
@@ -83,9 +82,12 @@ function withoutLayout(text) {
   return [ENGLISH_BLOCK, PORTUGUESE_BLOCK, BLOCK_END].reduce(
     (rest, marker) => rest.replaceAll(withoutSpace(marker), ""),
     withoutSpace(
-      text
-        .split("\n")
-        .filter((line) => !line.trimStart().startsWith(">"))
+      withoutComments(text.split("\n"))
+        .filter((line) => {
+          const trimmed = line.trim();
+
+          return !trimmed.startsWith(">") && !TOP_IMAGE.test(trimmed);
+        })
         .join("\n"),
     ),
   );
@@ -116,7 +118,11 @@ export function notesFrom(body) {
   return notes;
 }
 
-export function notesProblem(body) {
+export function notesProblem(
+  body,
+  version,
+  { root, repository = REPOSITORY, render } = {},
+) {
   const notes = markedNotes(body);
 
   if (notes === null) {
@@ -135,7 +141,13 @@ export function notesProblem(body) {
     return `the notes have no ${PORTUGUESE_BLOCK} block: write them with /release-notes`;
   }
 
-  return null;
+  const problem = openingProblem(notes, version, render);
+
+  if (problem !== null || root === undefined) {
+    return problem;
+  }
+
+  return captionsProblem({ root, version, notes, repository });
 }
 
 function targetVersion(root, target, bumped) {
@@ -257,14 +269,18 @@ export function prepareRelease({
   }
 }
 
-export function checkReleaseBranch({ branch, root, released }) {
+function versionOfBranch(branch) {
   const match = RELEASE_BRANCH.exec(branch ?? "");
 
   if (match === null) {
     throw new Error(`${branch} is not a version branch (release/v<version>)`);
   }
 
-  const [, version] = match;
+  return match[1];
+}
+
+export function checkReleaseBranch({ branch, root, released }) {
+  const version = versionOfBranch(branch);
 
   ensureFilesAgree(root);
 
@@ -306,7 +322,7 @@ function attempt(action, err) {
 
 export function run(
   args,
-  { root, env, head, bumped, notes, released, github, out, err },
+  { root, env, head, bumped, notes, released, github, render, out, err },
 ) {
   const [command, value, ...rest] = args;
   const warn = (warnings) => {
@@ -375,17 +391,25 @@ export function run(
   }
 
   if (command === "check-notes" && value === undefined) {
-    const problem = notesProblem(env.PR_BODY);
+    return attempt(() => {
+      const problem = notesProblem(
+        env.PR_BODY,
+        versionOfBranch(env.PR_BRANCH),
+        {
+          root,
+          repository: env.GH_REPO || REPOSITORY,
+          render,
+        },
+      );
 
-    if (problem === null) {
+      if (problem !== null) {
+        throw new Error(problem);
+      }
+
       out("✓ the release notes are written");
 
       return 0;
-    }
-
-    err(`✗ ${problem}`);
-
-    return 1;
+    }, err);
   }
 
   err(USAGE);
@@ -542,6 +566,7 @@ if (import.meta.main) {
             "draft the release notes",
           ),
         github: githubCli,
+        render: markdownRenderer(execFileSync),
         out: (line) => console.log(line),
         err: (line) => console.error(line),
       });

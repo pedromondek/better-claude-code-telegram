@@ -13,22 +13,42 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { FEATURES_DOCS } from "../features-doc.mjs";
+import { buildAnnouncements } from "../release-announce.mjs";
 import { TARGETS } from "../release-binary.mjs";
 import {
   BLOCK_END,
   ENGLISH_BLOCK,
   PORTUGUESE_BLOCK,
+  notesPath,
 } from "../release-notes-layout.mjs";
 import { CHECKSUMS_FILE } from "../release-order.mjs";
-import { NOTES_END, NOTES_START, notesPath } from "../release-pr.mjs";
+import { NOTES_END, NOTES_START } from "../release-pr.mjs";
 import { RELEASE_ASSETS, recordHeadline, run } from "../release-publish.mjs";
 import { VERSION_FILES, setVersion } from "../version.mjs";
+import { recordedOpeningRender } from "./fixtures/opening-renders.mjs";
+import { visibleLengthOf } from "./fixtures/visible-length.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const VERSION = "0.2.0-beta.1";
 const MERGE = "a".repeat(40);
 const RECORD = "b".repeat(40);
+const PRERELEASE_CHATS = [
+  "@bcct_tips_prereleases",
+  "@bcct_tips_prelancamentos",
+];
+const STABLE_CHATS = ["@bcct_tips", "@bcct_tips_br", ...PRERELEASE_CHATS];
+const openingNotesOf = (version) =>
+  [
+    `![v${version}](https://github.com/user-attachments/assets/gif-en)`,
+    ...(version.includes("-") ? PRERELEASE_CHATS : STABLE_CHATS).map(
+      (chat) =>
+        `<!-- opening ${chat}: https://github.com/user-attachments/assets/${chat.slice(1)} -->`,
+    ),
+    "",
+  ].join("\n");
+const OPENING_NOTES = openingNotesOf(VERSION);
 const NOTES = [
+  OPENING_NOTES,
   ENGLISH_BLOCK,
   "",
   "### 📋 Summary",
@@ -88,12 +108,16 @@ function recordedChecksums(version = VERSION) {
 }
 
 function pullRequest(overrides = {}) {
+  const headRefName = overrides.headRefName ?? `release/v${VERSION}`;
+  const version = headRefName.replace("release/v", "");
+  const notes = NOTES.replace(OPENING_NOTES, openingNotesOf(version));
+
   return {
     number: 12,
     state: "MERGED",
     baseRefName: "main",
-    headRefName: `release/v${VERSION}`,
-    body: `${NOTES_START}\n${NOTES}\n${NOTES_END}\n\nVersion pull request.`,
+    headRefName,
+    body: `${NOTES_START}\n${notes}\n${NOTES_END}\n\nVersion pull request.`,
     mergeCommit: { oid: MERGE },
     ...overrides,
   };
@@ -150,6 +174,7 @@ function runWith(args, { env = {}, state, released } = {}) {
     env: { PR_NUMBER: "12", GITHUB_OUTPUT: output, ...env },
     github,
     released: () => released ?? { versions: ["0.1.0"], warnings: [] },
+    render: recordedOpeningRender,
     out: (line) => out.push(line),
     err: (line) => err.push(line),
   });
@@ -337,6 +362,23 @@ describe("plan", () => {
     expect(result.err[0]).toContain("still the git-cliff draft");
   });
 
+  it("refuses notes without the opening animations of the version of the branch", () => {
+    project();
+
+    const result = runWith(["plan"], {
+      state: {
+        pullRequest: pullRequest({
+          body: `${NOTES_START}\n${NOTES.replace(OPENING_NOTES, "")}\n${NOTES_END}`,
+        }),
+      },
+    });
+
+    expect(result.code).toBe(1);
+    expect(result.err[0]).toContain(
+      "the notes have no opening animation for @bcct_tips_prereleases, @bcct_tips_prelancamentos",
+    );
+  });
+
   it("refuses a version out of order, as the version pull request does", () => {
     project();
 
@@ -355,6 +397,192 @@ describe("plan", () => {
 
     expect(result.code).toBe(1);
     expect(result.err[0]).toContain("not on 0.2.0-beta.1");
+  });
+});
+
+describe("the opening captions of a stable version", () => {
+  const STABLE = "0.2.0";
+  const PRE_PT = "@bcct_tips_prelancamentos";
+  const folderFile = (name) => `docs/releases/${STABLE}/${name}.md`;
+  const alphaVersion = (index) => `${STABLE}-alpha.${index + 1}`;
+  const alphaCount = 10;
+  const captionNotes = ({
+    version = STABLE,
+    summary = "Faster.",
+    items = [],
+  }) =>
+    [
+      openingNotesOf(version),
+      ENGLISH_BLOCK,
+      "",
+      "### 📋 Summary",
+      "",
+      `- ${summary}`,
+      "",
+      "### 💬 Telegram channel",
+      "",
+      ...items.map(({ en }) => `- ✨ ${en}`),
+      "",
+      BLOCK_END,
+      "",
+      PORTUGUESE_BLOCK,
+      "",
+      "### 📋 Resumo",
+      "",
+      "- Mais rápido.",
+      "",
+      "### 💬 Canal do Telegram",
+      "",
+      ...items.map(({ pt }) => `- ✨ ${pt}`),
+      "",
+      BLOCK_END,
+    ].join("\n");
+  const alphaFiles = (count) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_unused, index) => [
+        folderFile(`alpha.${index + 1}`),
+        captionNotes({ version: alphaVersion(index) }),
+      ]),
+    );
+  const worstRecords = (count) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_unused, index) => [
+        alphaVersion(index),
+        {
+          "@bcct_tips_prereleases": "https://t.me/bcct_tips_prereleases/1",
+          [PRE_PT]: "https://t.me/bcct_tips_prelancamentos/1",
+        },
+      ]),
+    );
+  const itemsOf = (lastLength) => [
+    { en: "a".repeat(100), pt: `${"a".repeat(100)} (pt)` },
+    { en: "b".repeat(100), pt: `${"b".repeat(100)} (pt)` },
+    { en: "c".repeat(lastLength), pt: `${"c".repeat(lastLength)} (pt)` },
+  ];
+
+  function visibleOpenings(files, records) {
+    const probe = mkdtempSync(join(tmpdir(), "bcct-caption-probe-"));
+
+    try {
+      for (const [path, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(probe, path)), { recursive: true });
+        writeFileSync(join(probe, path), text);
+      }
+
+      return buildAnnouncements({
+        root: probe,
+        version: STABLE,
+        repository: "owner/repo",
+        records,
+      }).map(({ posts }) => visibleLengthOf(posts[0].caption));
+    } finally {
+      rmSync(probe, { recursive: true, force: true });
+    }
+  }
+
+  function noticeNotes(length) {
+    const [, , , base] = visibleOpenings({
+      [folderFile("stable")]: captionNotes({ items: itemsOf(1) }),
+    });
+
+    return captionNotes({ items: itemsOf(1 + length - base) });
+  }
+
+  function includesNotes(length) {
+    const [base] = visibleOpenings(
+      {
+        ...alphaFiles(alphaCount),
+        [folderFile("stable")]: captionNotes({ summary: "a" }),
+      },
+      worstRecords(alphaCount),
+    );
+
+    return captionNotes({ summary: "a".repeat(1 + length - base) });
+  }
+
+  function withStable(notes) {
+    project(STABLE);
+
+    for (const [path, text] of Object.entries(alphaFiles(alphaCount))) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+
+    return {
+      state: {
+        pullRequest: pullRequest({
+          headRefName: `release/v${STABLE}`,
+          body: `${NOTES_START}\n${notes}\n${NOTES_END}\n\nVersion pull request.`,
+        }),
+        checksumsAt: recordedChecksums(STABLE),
+      },
+      released: {
+        versions: Array.from({ length: alphaCount }, (_unused, index) =>
+          alphaVersion(index),
+        ),
+        warnings: [],
+      },
+    };
+  }
+
+  const NOTICE_OVER = `✗ the opening of ${PRE_PT} has 1025 characters, over the 1024 Telegram takes in a caption: list fewer new ✨ items: the stable notice lists 3`;
+  const INCLUDES_OVER = `✗ the opening of @bcct_tips has 1025 characters, over the 1024 Telegram takes in a caption: the Includes list of ${alphaCount} gathered versions pushes it over: shorten the summary`;
+  const stableEnv = { MERGE, COMMIT: RECORD, VERSION: STABLE };
+
+  it("refuses to plan a stable whose notice of new ✨ items passes 1024 characters", () => {
+    const result = runWith(["plan"], withStable(noticeNotes(1025)));
+
+    expect(result.code).toBe(1);
+    expect(result.err).toEqual([NOTICE_OVER]);
+    expect(result.outputs).toBe("");
+  });
+
+  it("plans a stable whose notice of new ✨ items takes exactly 1024 characters", () => {
+    const result = runWith(["plan"], withStable(noticeNotes(1024)));
+
+    expect(result.err).toEqual([]);
+    expect(result.code).toBe(0);
+  });
+
+  it("refuses to plan a stable whose Includes block passes 1024 characters", () => {
+    const result = runWith(["plan"], withStable(includesNotes(1025)));
+
+    expect(result.code).toBe(1);
+    expect(result.err).toEqual([INCLUDES_OVER]);
+  });
+
+  it("plans a stable whose Includes block takes exactly 1024 characters", () => {
+    const result = runWith(["plan"], withStable(includesNotes(1024)));
+
+    expect(result.err).toEqual([]);
+    expect(result.code).toBe(0);
+  });
+
+  it("refuses to record a stable whose opening passes 1024 characters, leaving the checksums untouched", () => {
+    const { state } = withStable(includesNotes(1025));
+    const checksums = () =>
+      existsSync(join(root, CHECKSUMS_FILE))
+        ? readFileSync(join(root, CHECKSUMS_FILE), "utf8")
+        : null;
+    const before = checksums();
+    const result = runWith(["record", "dist"], { env: stableEnv, state });
+
+    expect(result.code).toBe(1);
+    expect(result.err).toEqual([INCLUDES_OVER]);
+    expect(result.calls.some(([name]) => name === "commitFiles")).toBe(false);
+    expect(checksums()).toBe(before);
+  });
+
+  it("refuses to publish a stable whose opening passes 1024 characters", () => {
+    const { state } = withStable(noticeNotes(1025));
+    const result = runWith(["release", "dist"], {
+      env: { ...stableEnv, PRERELEASE: "false" },
+      state,
+    });
+
+    expect(result.code).toBe(1);
+    expect(result.err).toEqual([NOTICE_OVER]);
+    expect(result.calls.some(([name]) => name === "createDraft")).toBe(false);
   });
 });
 

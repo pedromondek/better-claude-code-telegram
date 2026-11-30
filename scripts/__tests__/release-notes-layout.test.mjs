@@ -8,8 +8,10 @@ import {
   includesAlert,
   installAlert,
   legendAlert,
+  notesPath,
   notesSkeleton,
   updateAlert,
+  withoutComments,
 } from "../release-notes-layout.mjs";
 
 const VERSION = "0.2.0-alpha.3";
@@ -148,10 +150,13 @@ describe("notesSkeleton", () => {
     expect(notesSkeleton("", VERSION, [])).not.toContain("Includes");
   });
 
-  it("puts the draft mark, the four alerts, the draft in the English block and an empty Portuguese block", () => {
+  it("puts the draft mark, the openings, the alerts, the draft and an empty Portuguese block", () => {
     expect(notesSkeleton("### Features\n- x", VERSION)).toBe(
       [
         "<!-- draft -->",
+        "<!-- opening @bcct_tips_prereleases: -->",
+        "<!-- opening @bcct_tips_prelancamentos: -->",
+        "",
         FOLLOW,
         "",
         INSTALL,
@@ -173,9 +178,59 @@ describe("notesSkeleton", () => {
     );
   });
 
+  it("leaves an empty opening for each of the four channels of a stable", () => {
+    expect(notesSkeleton("", "0.2.0")).toContain(
+      [
+        "<!-- draft -->",
+        "<!-- opening @bcct_tips: -->",
+        "<!-- opening @bcct_tips_br: -->",
+        "<!-- opening @bcct_tips_prereleases: -->",
+        "<!-- opening @bcct_tips_prelancamentos: -->",
+        "",
+      ].join("\n"),
+    );
+  });
+
   it("leaves the English block empty when git-cliff found nothing", () => {
     expect(notesSkeleton("", VERSION)).toContain(
       `${ENGLISH_BLOCK}\n\n${BLOCK_END}`,
     );
+  });
+});
+
+describe("release-notes-layout › notesPath", () => {
+  it.each([
+    ["0.1.0-alpha.2", "docs/releases/0.1.0/alpha.2.md"],
+    ["0.1.0-rc.1", "docs/releases/0.1.0/rc.1.md"],
+    ["1.2.3", "docs/releases/1.2.3/stable.md"],
+  ])("keeps the notes of %s in %s", (version, path) => {
+    expect(notesPath(version)).toBe(path);
+  });
+
+  it("refuses an invalid version", () => {
+    expect(() => notesPath("0.1")).toThrow("invalid version: 0.1");
+  });
+});
+
+describe("release-notes-layout › comments", () => {
+  it("drops a whole-line comment and keeps the other lines", () => {
+    expect(withoutComments(["a", "<!-- x -->", "b"])).toEqual(["a", "b"]);
+  });
+
+  it("drops a comment that spans several lines", () => {
+    expect(withoutComments(["a", "<!--", "TODO", "-->", "b"])).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+
+  it("keeps the text after a comment and its indentation", () => {
+    expect(withoutComments(["  <!-- x --> text", "<!-- y"])).toEqual([
+      "  text",
+    ]);
+  });
+
+  it("keeps a line that only mentions a comment after other text", () => {
+    expect(withoutComments(["text <!-- x -->"])).toEqual(["text <!-- x -->"]);
   });
 });

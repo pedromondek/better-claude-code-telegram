@@ -1,12 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { COMMAND, REPOSITORY } from "../npm/shim/shim.constants.mjs";
-import { PORTUGUESE_BLOCK, releaseUrl } from "./release-notes-layout.mjs";
+import {
+  PORTUGUESE_BLOCK,
+  notesPath,
+  releaseUrl,
+} from "./release-notes-layout.mjs";
 import { installCommand } from "./release-npm-publish.mjs";
-import { notesPath } from "./release-pr.mjs";
+import { openingMedia, urlExtension } from "./release-opening.mjs";
 import {
   ANNOUNCE_CHANNELS,
   ANNOUNCE_PAUSE_MS,
@@ -18,9 +22,10 @@ import { isVersion, parseVersion } from "./version.mjs";
 
 const USAGE =
   "usage: npm run release:announce -- [--print] [--root <folder>] | link (version in VERSION)";
-const TELEGRAM_LINE_PREFIX = "📣 Telegram: ";
-const TELEGRAM_LINE = /^📣 Telegram: (.*)$/mu;
-const TELEGRAM_LINE_WITH_GAP = /(?:\r?\n\r?\n)?^📣 Telegram: .*$/mu;
+const TELEGRAM_RECORD_PREFIX = "<!-- 📣 Telegram: ";
+const TELEGRAM_RECORD_SUFFIX = " -->";
+const TELEGRAM_RECORD =
+  /(?:\r?\n\r?\n)?^<!-- 📣 Telegram: (?<links>.*) -->$/gmu;
 const TELEGRAM_LINK = /\[(@\w+)\]\((https:\/\/t\.me\/[^)\s]+)\)/gu;
 const NO_RELEASE = "release not found";
 const NOTHING_TO_RECORD = "nothing to record: no channel posted an opening";
@@ -45,7 +50,6 @@ const ALL_CHANNELS = [
   ...ANNOUNCE_CHANNELS.prereleases,
 ];
 const CAPTION_LIMIT = 1024;
-const MESSAGE_LIMIT = 4096;
 const ANIMATION_LIMIT_BYTES = 50 * 1024 * 1024;
 const CODE_SPAN = /`([^`]+)`/gu;
 const CODE_PLACEHOLDER = /<(\d+)>/gu;
@@ -110,9 +114,11 @@ const messageOf = (error) =>
   error instanceof Error ? error.message : String(error);
 
 function visibleLength(html) {
-  return html
+  const visible = html
     .replaceAll(/<[^>]+>/gu, "")
-    .replaceAll(/&(?:amp|lt|gt|quot);/gu, "&").length;
+    .replaceAll(/&(?:amp|lt|gt|quot);/gu, "&");
+
+  return [...visible].length;
 }
 
 function preview(text) {
@@ -157,7 +163,7 @@ function itemBody(lines) {
 }
 
 function mediaOf(url, line) {
-  const extension = extname(new URL(url).pathname).toLowerCase();
+  const extension = urlExtension(url);
   const key = extension === "" ? EXTENSION_OF_LINE[line] : extension;
 
   if (!Object.hasOwn(MEDIA_TYPES, key)) {
@@ -227,6 +233,7 @@ export function parseNotes(text, file) {
         }),
       ),
     },
+    openings: openingMedia(text),
   };
 }
 
@@ -345,70 +352,110 @@ function openingText({ marker, title, bullets, channel, context }) {
   ].join("\n");
 }
 
-function announcement({ chat, language }, { opening, features }) {
-  const length = visibleLength(opening);
+const captionProblem = (chat, length, source) =>
+  `the opening of ${chat} has ${length} characters, over the ${CAPTION_LIMIT} Telegram takes in a caption: ${source}`;
 
-  if (length > MESSAGE_LIMIT) {
+function openingPost(chat, { opening, source }, { openings, file }) {
+  const url = openings[chat];
+
+  if (url === undefined) {
     throw new Error(
-      `the opening of ${chat} has ${length} characters, over the ${MESSAGE_LIMIT} Telegram takes`,
+      `${file} has no opening animation for ${chat}: attach its MP4 as <!-- opening ${chat}: <url> --> with /release-notes`,
     );
   }
 
-  const animations = features
-    .filter(({ gif, video }) => gif !== null || video !== null)
-    .map(({ text, paragraphs, gif, video }) => {
-      const sent =
-        video === null
-          ? { url: gif, line: "gif" }
-          : { url: video, line: "video" };
-      const caption = toTelegramHtml(
-        [withoutSparkle(text), ...paragraphs].join("\n\n"),
-      );
-      const captionLength = visibleLength(caption);
+  const length = visibleLength(opening);
 
-      if (captionLength > CAPTION_LIMIT) {
-        throw new Error(
-          `the ✨ item "${preview(text)}" of ${chat} makes a caption of ${captionLength} characters, over the ${CAPTION_LIMIT} Telegram takes`,
-        );
-      }
+  if (length > CAPTION_LIMIT) {
+    throw new Error(captionProblem(chat, length, source));
+  }
 
-      return {
-        method: "sendAnimation",
-        caption,
-        animation: sent.url,
-        ...mediaOf(sent.url, sent.line),
-      };
-    });
+  return {
+    method: "sendAnimation",
+    opening: true,
+    caption: opening,
+    animation: url,
+    ...mediaOf(url, "video"),
+  };
+}
+
+const withDemo = (features) =>
+  features.filter(({ gif, video }) => gif !== null || video !== null);
+
+const featureCaption = ({ text, paragraphs }) =>
+  toTelegramHtml([withoutSparkle(text), ...paragraphs].join("\n\n"));
+
+function featureCaptionProblem(chat, feature) {
+  const length = visibleLength(featureCaption(feature));
+
+  return length > CAPTION_LIMIT
+    ? `the ✨ item "${preview(feature.text)}" of ${chat} makes a caption of ${length} characters, over the ${CAPTION_LIMIT} Telegram takes`
+    : null;
+}
+
+function announcement({ chat, language }, plan, context) {
+  const openingAnimation = openingPost(chat, plan, context);
+  const animations = withDemo(plan.features).map((feature) => {
+    const { gif, video } = feature;
+    const sent =
+      video === null
+        ? { url: gif, line: "gif" }
+        : { url: video, line: "video" };
+    const caption = featureCaption(feature);
+    const problem = featureCaptionProblem(chat, feature);
+
+    if (problem !== null) {
+      throw new Error(problem);
+    }
+
+    return {
+      method: "sendAnimation",
+      caption,
+      animation: sent.url,
+      ...mediaOf(sent.url, sent.line),
+    };
+  });
 
   return {
     chat,
     language,
-    posts: [{ method: "sendMessage", text: opening }, ...animations],
+    posts: [openingAnimation, ...animations],
   };
 }
 
 const onlyFresh = (features, fresh) =>
   features.filter((_feature, index) => fresh[index]);
 
-function fullAnnouncement(channel, notes, marker, context, postedFeatures) {
+function fullPlan(channel, notes, marker, context, postedFeatures) {
   const { summary, features } = notes[channel.language];
-
-  return announcement(channel, {
-    opening: openingText({
+  const textOf = (planContext) =>
+    openingText({
       marker,
       title: `<b>${COMMAND} ${context.version}</b>`,
       bullets: summary,
       channel,
-      context,
-    }),
+      context: planContext,
+    });
+  const opening = textOf(context);
+  const includesPushedItOver =
+    context.gathered.length > 0 &&
+    visibleLength(textOf({ ...context, gathered: [] })) <= CAPTION_LIMIT;
+
+  return {
+    channel,
+    opening,
+    source: includesPushedItOver
+      ? `the Includes list of ${context.gathered.length} gathered versions pushes it over: shorten the summary`
+      : "shorten the summary",
     features: postedFeatures(features),
-  });
+  };
 }
 
-function stableNewsAnnouncement(channel, notes, fresh, context) {
+function stableNewsPlan(channel, notes, fresh, context) {
   const features = onlyFresh(notes[channel.language].features, fresh);
 
-  return announcement(channel, {
+  return {
+    channel,
     opening: openingText({
       marker: "✅",
       title: `<b>${context.version}</b> ${WORDING[channel.language].stable}`,
@@ -416,8 +463,28 @@ function stableNewsAnnouncement(channel, notes, fresh, context) {
       channel,
       context: { ...context, gathered: [] },
     }),
+    source: `list fewer new ✨ items: the stable notice lists ${features.length}`,
     features,
-  });
+  };
+}
+
+function channelPlans(notes, fresh, context) {
+  if (parseVersion(context.version).stage !== null) {
+    return ANNOUNCE_CHANNELS.prereleases.map((channel) =>
+      fullPlan(channel, notes, "🧪", context, (features) =>
+        onlyFresh(features, fresh),
+      ),
+    );
+  }
+
+  return [
+    ...ANNOUNCE_CHANNELS.stable.map((channel) =>
+      fullPlan(channel, notes, "🚀", context, (features) => features),
+    ),
+    ...ANNOUNCE_CHANNELS.prereleases.map((channel) =>
+      stableNewsPlan(channel, notes, fresh, context),
+    ),
+  ];
 }
 
 export function buildAnnouncements({
@@ -432,32 +499,76 @@ export function buildAnnouncements({
     repository,
     records,
     gathered: gatheredOf(root, version),
+    openings: notes.openings,
+    file: notesPath(version),
   };
   const fresh = freshFeatures(root, version, notes["en-us"].features);
 
-  if (parseVersion(version).stage !== null) {
-    return ANNOUNCE_CHANNELS.prereleases.map((channel) =>
-      fullAnnouncement(channel, notes, "🧪", context, (features) =>
-        onlyFresh(features, fresh),
+  return channelPlans(notes, fresh, context).map((plan) =>
+    announcement(plan.channel, plan, context),
+  );
+}
+
+function worstCaseRecords(gathered) {
+  return Object.fromEntries(
+    gathered.map((gatheredVersion) => [
+      gatheredVersion,
+      Object.fromEntries(
+        ALL_CHANNELS.map(({ chat }) => [
+          chat,
+          `https://t.me/${chat.slice(1)}/1`,
+        ]),
       ),
-    );
+    ]),
+  );
+}
+
+export function captionsProblem({ root, version, notes, repository }) {
+  const file = `the release notes of v${version} in the description`;
+  const parsed = parseNotes(notes, file);
+  const gathered = gatheredOf(root, version);
+  const context = {
+    version,
+    repository,
+    records: worstCaseRecords(gathered),
+    gathered,
+    openings: parsed.openings,
+    file,
+  };
+  const fresh = freshFeatures(root, version, parsed["en-us"].features);
+
+  for (const { channel, opening, source, features } of channelPlans(
+    parsed,
+    fresh,
+    context,
+  )) {
+    const length = visibleLength(opening);
+
+    if (length > CAPTION_LIMIT) {
+      return captionProblem(channel.chat, length, source);
+    }
+
+    const featureProblem = withDemo(features)
+      .map((feature) => featureCaptionProblem(channel.chat, feature))
+      .find((problem) => problem !== null);
+
+    if (featureProblem !== undefined) {
+      return featureProblem;
+    }
   }
 
-  return [
-    ...ANNOUNCE_CHANNELS.stable.map((channel) =>
-      fullAnnouncement(channel, notes, "🚀", context, (features) => features),
-    ),
-    ...ANNOUNCE_CHANNELS.prereleases.map((channel) =>
-      stableNewsAnnouncement(channel, notes, fresh, context),
-    ),
-  ];
+  return null;
+}
+
+function lastRecord(body) {
+  return [...body.matchAll(TELEGRAM_RECORD)].at(-1) ?? null;
 }
 
 export function parseTelegramLine(body) {
-  const line = TELEGRAM_LINE.exec(body)?.[1] ?? "";
+  const record = lastRecord(body)?.groups.links ?? "";
 
   return Object.fromEntries(
-    [...line.matchAll(TELEGRAM_LINK)].map(([, chat, url]) => [chat, url]),
+    [...record.matchAll(TELEGRAM_LINK)].map(([, chat, url]) => [chat, url]),
   );
 }
 
@@ -468,7 +579,7 @@ export function telegramLine(links) {
 
   return entries.length === 0
     ? ""
-    : `${TELEGRAM_LINE_PREFIX}${entries.join(" · ")}`;
+    : `${TELEGRAM_RECORD_PREFIX}${entries.join(" · ")}${TELEGRAM_RECORD_SUFFIX}`;
 }
 
 export function ghGithub(repository, execFile = execFileSync) {
@@ -600,16 +711,22 @@ async function linkOpenings({ version, env, github, out }) {
       ]),
     ),
   };
-  const kept = body.replace(TELEGRAM_LINE_WITH_GAP, "").trimEnd();
+  const record = lastRecord(body);
+  const kept = (
+    record === null
+      ? body
+      : body.slice(0, record.index) +
+        body.slice(record.index + record[0].length)
+  ).trimEnd();
 
   await github.editReleaseBody(tag, `${kept}\n\n${telegramLine(links)}`);
   out(`✓ ${tag}: recorded the Telegram links of ${chats.join(", ")}`);
 }
 
 function printPost(chat, post) {
-  return post.method === "sendMessage"
-    ? `${chat} · sendMessage\n${post.text}\n`
-    : `${chat} · sendAnimation · ${post.animation} · reply to the opening\n${post.caption}\n`;
+  const role = post.opening === true ? "opening" : "reply to the opening";
+
+  return `${chat} · ${post.method} · ${post.animation} · ${role}\n${post.caption}\n`;
 }
 
 function parseAnswer(text) {
@@ -693,7 +810,7 @@ const releaseLinkOf = (repository) =>
 function openingVersionOf(message, repository) {
   const link = releaseLinkOf(repository);
 
-  return (message?.entities ?? [])
+  return [...(message?.entities ?? []), ...(message?.caption_entities ?? [])]
     .filter(
       ({ type, url }) =>
         type === "text_link" && typeof url === "string" && url.startsWith(link),
@@ -745,20 +862,16 @@ async function pinOpening(target, { openingId, repository, version }) {
 }
 
 function requestOf({ destination, prefix, media }, post, openingId) {
-  if (post.method === "sendMessage") {
-    return jsonRequest({
-      chat_id: destination,
-      text: `${prefix}${post.text}`,
-      parse_mode: "HTML",
-    });
-  }
-
   const form = new FormData();
 
   form.set("chat_id", destination);
   form.set("caption", `${prefix}${post.caption}`);
   form.set("parse_mode", "HTML");
-  form.set("reply_parameters", JSON.stringify({ message_id: openingId }));
+
+  if (post.opening !== true) {
+    form.set("reply_parameters", JSON.stringify({ message_id: openingId }));
+  }
+
   form.set(
     "animation",
     new Blob([media.get(post.animation)], { type: post.contentType }),
@@ -773,15 +886,11 @@ const prefixOf = (chat, dryRun) => (dryRun ? `[${chat}]\n` : "");
 function checkDryRunLimits(announcements) {
   for (const { chat, posts } of announcements) {
     for (const post of posts) {
-      const opening = post.method === "sendMessage";
-      const length = visibleLength(
-        `${prefixOf(chat, true)}${opening ? post.text : post.caption}`,
-      );
-      const limit = opening ? MESSAGE_LIMIT : CAPTION_LIMIT;
+      const length = visibleLength(`${prefixOf(chat, true)}${post.caption}`);
 
-      if (length > limit) {
+      if (length > CAPTION_LIMIT) {
         throw new Error(
-          `the dry run of ${chat} makes ${opening ? "an opening" : "a caption"} of ${length} characters, over the ${limit} Telegram takes`,
+          `the dry run of ${chat} makes ${post.opening === true ? "an opening" : "a caption"} of ${length} characters, over the ${CAPTION_LIMIT} Telegram takes`,
         );
       }
     }
@@ -1044,7 +1153,7 @@ async function postAnnouncements(
         init,
       )
         .then((result) =>
-          item.method === "sendMessage" ? openingIdOf(result, chat) : null,
+          item.opening === true ? openingIdOf(result, chat) : null,
         )
         .catch((error) => {
           throw withResume(
