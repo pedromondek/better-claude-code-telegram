@@ -9,15 +9,17 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+import { REPOSITORY } from "../npm/shim/shim.constants.mjs";
 import { featuresFiles } from "./features-doc.mjs";
+import { markdownRenderer } from "./patch-notes.mjs";
 import { TARGETS } from "./release-binary.mjs";
 import { appendChecksums } from "./release-checksums.mjs";
+import { notesPath } from "./release-notes-layout.mjs";
 import { CHECKSUMS_FILE } from "./release-order.mjs";
 import {
   checkReleaseBranch,
   collectReleased,
   notesFrom,
-  notesPath,
   notesProblem,
 } from "./release-pr.mjs";
 import { STABLE_BRANCH } from "./release.constants.mjs";
@@ -64,9 +66,13 @@ export function mergedReleaseRef(pr) {
   return { version: match[1], merge: pr.mergeCommit.oid };
 }
 
-export function mergedRelease(pr) {
+export function mergedRelease(pr, { root, repository, render }) {
   const ref = mergedReleaseRef(pr);
-  const problem = notesProblem(pr.body);
+  const problem = notesProblem(pr.body, ref.version, {
+    root,
+    repository,
+    render,
+  });
 
   if (problem !== null) {
     throw new Error(problem);
@@ -74,6 +80,15 @@ export function mergedRelease(pr) {
 
   return { ...ref, notes: notesFrom(pr.body) };
 }
+
+const repositoryOf = (env) => env.GH_REPO || REPOSITORY;
+
+const pullRequestRelease = ({ root, env, github, render }) =>
+  mergedRelease(github.pullRequest(Number(env.PR_NUMBER)), {
+    root,
+    repository: repositoryOf(env),
+    render,
+  });
 
 function refusePublished(github, version) {
   const found = github.releaseByTag(`v${version}`);
@@ -135,14 +150,14 @@ function planLatest({ env, github, out }) {
   out(`✓ v${version} from #${number} is published: only latest moves`);
 }
 
-function plan({ root, env, github, released, out }) {
+function plan({ root, env, github, released, render, out }) {
   if (env.ONLY_LATEST === "true") {
     planLatest({ env, github, out });
     return;
   }
 
   const number = Number(env.PR_NUMBER);
-  const { version, merge } = mergedRelease(github.pullRequest(number));
+  const { version, merge } = pullRequestRelease({ root, env, github, render });
   const draft = refusePublished(github, version);
   const recorded = recordedCommit(github, { number, version, merge });
   const sources = released();
@@ -167,7 +182,7 @@ function plan({ root, env, github, released, out }) {
   );
 }
 
-function record({ root, env, github, assetsDir, out }) {
+function record({ root, env, github, assetsDir, render, out }) {
   const { MERGE: merge, VERSION: version } = env;
   const recorded = recordedCommit(github, {
     number: Number(env.PR_NUMBER),
@@ -181,9 +196,10 @@ function record({ root, env, github, assetsDir, out }) {
     return;
   }
 
+  const { notes } = pullRequestRelease({ root, env, github, render });
+
   appendChecksums({ root, assetsDir });
 
-  const { notes } = mergedRelease(github.pullRequest(Number(env.PR_NUMBER)));
   const notesFile = notesPath(version);
 
   mkdirSync(dirname(join(root, notesFile)), { recursive: true });
@@ -243,7 +259,7 @@ function checkAssets({ assetsDir, version, commit, checksums }) {
   }
 }
 
-function release({ env, github, assetsDir, out }) {
+function release({ root, env, github, assetsDir, render, out }) {
   const { COMMIT: commit, VERSION: version } = env;
   const tag = `v${version}`;
   const existing = refusePublished(github, version);
@@ -251,7 +267,7 @@ function release({ env, github, assetsDir, out }) {
 
   checkAssets({ assetsDir, version, commit, checksums });
 
-  const { notes } = mergedRelease(github.pullRequest(Number(env.PR_NUMBER)));
+  const { notes } = pullRequestRelease({ root, env, github, render });
   const notesFile = join(assetsDir, NOTES_FILE);
 
   writeFileSync(join(assetsDir, "checksums.txt"), checksums);
@@ -305,7 +321,7 @@ function stable({ env, github, out }) {
   out(`✓ ${STABLE_BRANCH} moved from ${short(head)} to ${target}`);
 }
 
-export function run(args, { root, env, github, released, out, err }) {
+export function run(args, { root, env, github, released, render, out, err }) {
   const [command, folder, ...rest] = args;
   const withFolder = folder !== undefined && rest.length === 0;
   const commands = {
@@ -327,6 +343,7 @@ export function run(args, { root, env, github, released, out, err }) {
       env,
       github,
       released,
+      render,
       out,
       assetsDir: folder === undefined ? "" : resolve(root, folder),
     });
@@ -525,6 +542,7 @@ if (import.meta.main) {
       env: process.env,
       github: githubCli,
       released: () => sources ?? { versions: [], warnings: [] },
+      render: markdownRenderer(execFileSync),
       out: (line) => console.log(line),
       err: (line) => console.error(line),
     });

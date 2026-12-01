@@ -8,7 +8,11 @@ import {
 import { dirname, join } from "node:path";
 
 import { compareVersions } from "./release-order.mjs";
-import { ENGLISH_BLOCK, PORTUGUESE_BLOCK } from "./release-notes-layout.mjs";
+import {
+  ENGLISH_BLOCK,
+  PORTUGUESE_BLOCK,
+  withoutComments,
+} from "./release-notes-layout.mjs";
 import { isVersion } from "./version.mjs";
 
 export const FEATURES_DOCS = {
@@ -24,8 +28,6 @@ const AREA_HEADING = "### ";
 const ITEM = /^- (✨|🔥) \*\*(.+?)\*\*/u;
 const NEW = "✨";
 const ITEM_BODY_LINE = /^(?:\s+\S|\s*$)/u;
-const COMMENT_START = "<!--";
-const COMMENT_END = "-->";
 const IMAGE_LINE = /^(\s*)!\[[^\]]*\]\((\S+)\)\s*$/u;
 const DEMO_LABEL = { "en-us": "▶ Demo", "pt-br": "▶ Demonstração" };
 const HEADER = {
@@ -93,42 +95,6 @@ function demoLink(line, language) {
   return image === null
     ? line
     : `${image[1]}[${DEMO_LABEL[language]}](${image[2]})`;
-}
-
-function withoutComments(lines) {
-  let inComment = false;
-
-  return lines.flatMap((line) => {
-    let rest = line.trim();
-
-    if (!inComment && !rest.startsWith(COMMENT_START)) {
-      return [line];
-    }
-
-    let visible = "";
-
-    while (rest !== "") {
-      const open = inComment ? 0 : rest.indexOf(COMMENT_START);
-
-      if (open === -1) {
-        visible += rest;
-        rest = "";
-      } else {
-        visible += rest.slice(0, open);
-
-        const close = rest.indexOf(COMMENT_END, open);
-
-        inComment = close === -1;
-        rest = inComment ? "" : rest.slice(close + COMMENT_END.length);
-      }
-    }
-
-    const text = visible.trim();
-
-    return text === ""
-      ? []
-      : [`${line.slice(0, line.length - line.trimStart().length)}${text}`];
-  });
 }
 
 function itemLines(lines, language) {
