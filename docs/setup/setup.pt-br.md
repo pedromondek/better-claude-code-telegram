@@ -47,7 +47,7 @@ flowchart TD
 
 ## 📋 Requisitos
 
-- **Node.js 24.11 ou mais novo**, só para o `npx` que instala. Depois de instalado, nada roda no Node: o setup não o confere, e o health também não.
+- **Node.js 20.11 ou mais novo** (21.2 ou mais novo no Node 21), só para o `npx` que instala. Depois de instalado, nada roda no Node: o setup não o confere, e o health também não.
 - **git**, que o Claude Code usa para baixar os plugins. Sem ele, a etapa dos plugins para e mostra como instalar.
 - **Claude Code e Bun** no `PATH`. Quando falta um, o setup oferece instalar pelo instalador oficial. No Windows nativo ele não consegue, então instale os dois antes (veja [Windows nativo](../windows/windows.pt-br.md)).
 - **uv**, só para a transcrição, oferecido quando não há nem `uv` nem `python3`.

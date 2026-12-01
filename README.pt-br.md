@@ -131,7 +131,7 @@ Todas as recomendações estão em [Setup › Segurança](docs/setup/setup.pt-br
 
 - Linux ou macOS, em x64 ou arm64. O Windows nativo tem suporte básico: veja [Windows nativo](docs/windows/windows.pt-br.md).
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Bun](https://bun.sh) e git no `PATH`. No Linux e no macOS, o setup oferece instalar o Claude Code ou o Bun que faltar, pelo instalador oficial.
-- Node.js 24.11 ou mais novo, só para o `npx` que instala. O `bcct` instalado e o canal não usam o Node.
+- Node.js 20.11 ou mais novo (21.2 ou mais novo no Node 21), só para o `npx` que instala. O `bcct` instalado e o canal não usam o Node.
 - Opcional, para a transcrição de áudio: Python 3 com `venv`, ou o [uv](https://docs.astral.sh/uv/).
 - Opcional, para diagramas enviados como imagem: [`@mermaid-js/mermaid-cli`](https://github.com/mermaid-js/mermaid-cli) (`mmdc`).
 

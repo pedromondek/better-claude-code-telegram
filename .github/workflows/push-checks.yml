@@ -161,3 +161,30 @@ jobs:
       - name: Rust tests on the other stage
         if: ${{ !cancelled() && steps.other-stage.outputs.run == 'true' }}
         run: npm run --silent rust:test -- --no-fail-fast
+
+  shim-node:
+    name: npm shim on its oldest Node
+    needs:
+      - target
+    if: ${{ !cancelled() && needs.target.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.target.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 20.11.0
+
+      - name: npm shim on its oldest Node
+        run: npm run --silent shim:node-smoke

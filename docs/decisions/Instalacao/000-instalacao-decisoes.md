@@ -11,4 +11,4 @@ Convenção: **um arquivo por decisão** (`NNN-slug.md`), no formato **Decisão 
 | #                                                  | Decisão                                        | Versão | Por         | Criado           | Atualizado       |
 | -------------------------------------------------- | ---------------------------------------------- | ------ | ----------- | ---------------- | ---------------- |
 | [001](001-instalacao-por-binario-e-marketplace.md) | Instalação por binário e marketplace do GitHub | 6      | pedromondek | 2026-10-24 00:10 | 2026-11-27 01:09 |
-| [002](002-node-so-para-o-npx.md)                   | Node só para o npx que instala                 | 2      | pedromondek | 2026-11-20 02:52 | 2026-11-23 10:32 |
+| [002](002-node-so-para-o-npx.md)                   | Node só para o npx que instala                 | 4      | pedromondek | 2026-11-20 02:52 | 2026-12-01 17:57 |

@@ -59,6 +59,7 @@
     "release:cliff": "sh scripts/mise-exec.sh git-cliff",
     "release:npm": "node scripts/release-npm.mjs",
     "release:npm:publish": "node scripts/release-npm-publish.mjs",
+    "shim:node-smoke": "node scripts/shim-node-smoke.mjs",
     "release:opening:record": "node scripts/record-opening-renders.mjs",
     "release:patch-notes": "node scripts/patch-notes.mjs collect",
     "release:pr": "node scripts/release-pr.mjs",

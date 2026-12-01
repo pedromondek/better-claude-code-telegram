@@ -1,13 +1,13 @@
 # 002. Node só para o npx que instala
 
-> **Versão:** 2 · **Decidido por:** pedromondek
-> **Card:** [#1](https://github.com/pedromondek/better-claude-code-telegram/issues/1)
-> **Branch:** `0001-base-of-the-project-up-to-the-first-alpha` · **PR:** [#2](https://github.com/pedromondek/better-claude-code-telegram/pull/2)
-> **Criado em:** 2026-11-20 02:52 · **Atualizado em:** 2026-11-23 10:32
-> **Âncoras:** `rust/crates/bcct/src/setup_run.rs` · `rust/crates/bcct/src/health.rs` (`Group::Install`) · `plugins/telegram/.mcp.json` · `npm/shim/`
+> **Versão:** 4 · **Decidido por:** pedromondek
+> **Card:** [#38](https://github.com/pedromondek/better-claude-code-telegram/issues/38)
+> **Branch:** `0038-declare-the-node-the-npx-really-needs`
+> **Criado em:** 2026-11-20 02:52 · **Atualizado em:** 2026-12-01 17:57
+> **Âncoras:** `rust/crates/bcct/src/setup_run.rs` · `rust/crates/bcct/src/health.rs` (`Group::Install`) · `plugins/telegram/.mcp.json` · `npm/shim/` · `npm/shim/shim.constants.mjs` (`NODE_ENGINE`) · `scripts/release-npm.mjs` · `scripts/shim-node-smoke.mjs` · `.github/workflows/push-checks.yml` (`shim-node`)
 
-**Decisão:** o Node não é requisito do `bcct` instalado. O setup (`setup_run.rs`) não checa o Node, e o `bcct health` não tem checagem de Node no grupo Install (`Group::Install`). O Node 24.11 ou mais novo só é preciso para o `npx` que instala (`npm/shim/`).
+**Decisão:** o Node não é requisito do `bcct` instalado. O setup (`setup_run.rs`) não checa o Node, e o `bcct health` não tem checagem de Node no grupo Install (`Group::Install`). O Node só é preciso para o `npx` que instala (`npm/shim/`), a partir do 20.11 na linha 20 e do 21.2 depois dela (`^20.11.0 || >=21.2.0`): são as versões com `import.meta.dirname`, que o ponto de entrada do shim usa. O pacote publicado declara essa faixa no `engines` pelo `NODE_ENGINE` (`npm/shim/shim.constants.mjs`), que o `scripts/release-npm.mjs` grava, e não pelo `engines` da raiz, que é o Node das ferramentas do repositório. O job `shim-node` do `push-checks.yml` roda o `npm run shim:node-smoke` no Node 20.11.0, que instala o shim e roda o ponto de entrada nos dois caminhos: ao lado de um pacote de plataforma falso e sem ele, quando o shim baixa o binário de uma Release falsa.
 
-**Porquê:** depois da instalação, nada roda no Node. O canal roda com bun (`plugins/telegram/.mcp.json`), e os hooks e a statusline são o binário `bcct`. O Node só serve ao `npx` que instala.
+**Porquê:** depois da instalação, nada roda no Node. O canal roda com bun (`plugins/telegram/.mcp.json`), e os hooks e a statusline são o binário `bcct`. O Node só serve ao `npx` que instala. A faixa foi medida: o Node 20.11.0 e o 21.2.0 instalam e rodam, e o 20.10.0 e o 21.1.0 falham com `ERR_INVALID_ARG_TYPE`, porque o `import.meta.dirname` vem `undefined`: ele chegou no 21.2.0 e voltou ao 20.11.0. O npm só avisa sobre o `engines`: no Node 20.19, um `engines` de `>=24.11.0` imprime `EBADENGINE` e instala, e esse aviso, com a doc, levou um usuário a contornar o `npx`. Declarar uma linha mais nova do que o shim precisa repete o aviso enganoso.
 
-**Descartado:** exigir o Node no setup — barra a instalação por algo que nada usa. Mostrar o Node no health como informativo — mostra o que nada usa. Manter o setup barrando só o Node velho e aceitando a falta, com o health falhando sem Node — incoerente.
+**Descartado:** exigir o Node no setup — barra a instalação por algo que nada usa. Mostrar o Node no health como informativo — mostra o que nada usa. Manter o setup barrando só o Node velho e aceitando a falta, com o health falhando sem Node — incoerente. Declarar no shim o `engines` da raiz — é o Node das ferramentas, sem medição, e avisa no Node 20 e 22, que funcionam. Declarar `>=20.11.0` — aceita o 21.0 e o 21.1, em que o shim quebra. Declarar o Node 22 porque a linha 20 está fora do suporte — o `engines` só avisa, o shim roda no 20.11, e o aviso é o que confundiu.

@@ -1,8 +1,14 @@
 import { createHash } from "node:crypto";
 
-import { PACKAGE, PLATFORMS, REPOSITORY } from "./shim.constants.mjs";
+import {
+  DOWNLOAD_FLAG,
+  NPM_ORIGIN,
+  PACKAGE,
+  PLATFORMS,
+  RELEASE_ORIGIN,
+  REPOSITORY,
+} from "./shim.constants.mjs";
 
-const DOWNLOAD_FLAG = "--download-binary";
 const LOCALE_VARIABLES = ["LC_ALL", "LC_MESSAGES", "LANG"];
 const LOCALES = ["en-us", "pt-br"];
 const YES = new Set(["y", "yes", "s", "sim"]);
@@ -193,7 +199,7 @@ export async function run(args, deps) {
 
   const { command, download } = binaryCommand(args);
   let bytes = deps.readInstalled(platform.packageName);
-  let origin = "npm";
+  let origin = NPM_ORIGIN;
 
   if (bytes === null) {
     const url = releaseUrl(deps.version, platform.asset);
@@ -231,7 +237,7 @@ export async function run(args, deps) {
       return 1;
     }
 
-    origin = "release";
+    origin = RELEASE_ORIGIN;
   }
 
   const actual = sha256(bytes);

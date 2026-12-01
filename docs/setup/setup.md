@@ -47,7 +47,7 @@ flowchart TD
 
 ## 📋 Requirements
 
-- **Node.js 24.11 or newer**, only for the `npx` that installs. Once installed, nothing runs on Node: the setup does not check it, and the health checks do not either.
+- **Node.js 20.11 or newer** (21.2 or newer on Node 21), only for the `npx` that installs. Once installed, nothing runs on Node: the setup does not check it, and the health checks do not either.
 - **git**, which Claude Code needs to download the plugins. Without it, the plugins step stops and shows how to install it.
 - **Claude Code and Bun** in `PATH`. When one is missing, the setup offers to install it with its official installer. On native Windows it cannot, so install them first (see [Native Windows](../windows/windows.md)).
 - **uv**, only for the transcription, offered when there is neither `uv` nor `python3`.

@@ -112,7 +112,7 @@ describe("buildPackages", () => {
       license: source.license,
       author: source.author,
       type: "module",
-      engines: source.engines,
+      engines: { node: "^20.11.0 || >=21.2.0" },
       bin: {
         "better-claude-code-telegram": "bin/better-claude-code-telegram.mjs",
       },
