@@ -47,7 +47,7 @@ flowchart TD
 
 ## 📋 Requisitos
 
-- **Node.js 20.11 ou mais novo** (21.2 ou mais novo no Node 21), só para o `npx` que instala. Depois de instalado, nada roda no Node: o setup não o confere, e o health também não.
+- **Node.js 20.11 ou mais novo** (21.2 ou mais novo no Node 21), só para o `npx` que instala. Depois de instalado, nada roda no Node: o setup não o confere, e o health também não. Para instalar sem Node, veja [Outras formas de instalar](#-outras-formas-de-instalar).
 - **git**, que o Claude Code usa para baixar os plugins. Sem ele, a etapa dos plugins para e mostra como instalar.
 - **Claude Code e Bun** no `PATH`. Quando falta um, o setup oferece instalar pelo instalador oficial. No Windows nativo ele não consegue, então instale os dois antes (veja [Windows nativo](../windows/windows.pt-br.md)).
 - **uv**, só para a transcrição, oferecido quando não há nem `uv` nem `python3`.
@@ -56,6 +56,11 @@ flowchart TD
 Recusar a instalação do `claude` ou do `bun` não é erro: sai "Nada foi instalado; … continua faltando no PATH." e os comandos para rodar à mão. O setup para ali, porque não segue sem a ferramenta.
 
 O `npx` pega o binário do pacote do npm da sua plataforma. Quando o npm deixou esse pacote de fora, ele explica por quê e, num terminal, oferece baixar o binário do Release do GitHub, conferido pelo `checksums.txt`; o `--download-binary` baixa sem perguntar.
+
+## 🔀 Outras formas de instalar
+
+- **Instalação nativa**, sem Node: o alerta de instalação de cada [Release](https://github.com/pedromondek/better-claude-code-telegram/releases) que traz o `install.sh` e o `install.ps1` mostra o comando daquela versão, `curl -fsSL <Release>/install.sh | sh -s <versão>` no Linux e no macOS e o do PowerShell (`install.ps1`) no Windows. O script baixa o binário da plataforma, confere pelo `checksums.txt` daquele Release, roda o `bcct self-install` e depois o setup.
+- **Download manual**: no [Release](https://github.com/pedromondek/better-claude-code-telegram/releases) da versão, baixe o binário da sua plataforma (`bcct-linux-x64`, `bcct-darwin-arm64`, `bcct-win32-x64.exe` e os outros) e pegue o hash dele na linha daquela versão e binário (`<versão> <asset> <sha256>`) do `checksums.txt` do mesmo Release. Depois rode `./bcct-<plataforma> self-install ./bcct-<plataforma> --sha256 <hash> --from release` (depois do `chmod +x` no Linux e no macOS) e `./bcct-<plataforma> setup`.
 
 ## 🪜 As etapas
 

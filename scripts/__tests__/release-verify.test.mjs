@@ -36,8 +36,13 @@ const MERGE = "a".repeat(40);
 const COMMIT = "b".repeat(40);
 const NOTES = "<!-- notes -->\n### 📋 Summary\nThe notes.\n<!-- /notes -->";
 const PLATFORMS = TARGETS.map(platformOf);
+const CHECKED = [
+  ...TARGETS.map(({ asset }) => asset),
+  "install.sh",
+  "install.ps1",
+];
 const BINARIES = Object.fromEntries(
-  TARGETS.map(({ asset }) => [asset, `binary of ${asset}`]),
+  CHECKED.map((asset) => [asset, `binary of ${asset}`]),
 );
 const hashOf = (text) => createHash("sha256").update(text).digest("hex");
 const UNPACKED_SIZE = 4064168;
@@ -45,18 +50,20 @@ const MEBIBYTE = 1024 * 1024;
 const CHECKSUMS = [
   "# version asset sha256",
   `0.1.0 bcct-linux-x64 ${"0".repeat(64)}`,
-  ...TARGETS.map(
-    ({ asset }) => `${VERSION} ${asset} ${hashOf(BINARIES[asset])}`,
-  ),
+  ...CHECKED.map((asset) => `${VERSION} ${asset} ${hashOf(BINARIES[asset])}`),
   "",
 ].join("\n");
-const SUMMARY = `✓ ${TAG}: the Release, its 6 binaries and the 7 npm packages match checksums.txt of bbbbbbb`;
+const SUMMARY = `✓ ${TAG}: the Release, its 6 binaries, its 2 install scripts and the 7 npm packages match checksums.txt of bbbbbbb`;
+
+const CHECKSUMS_WITHOUT_SCRIPTS = CHECKSUMS.split("\n")
+  .filter((line) => !/ install\.(sh|ps1) /u.test(line))
+  .join("\n");
 
 function releaseAssets() {
   return {
     ...BINARIES,
     ...Object.fromEntries(
-      TARGETS.map(({ asset }) => [
+      CHECKED.map((asset) => [
         `${asset}.sha256`,
         sha256Line(hashOf(BINARIES[asset]), asset),
       ]),
@@ -65,10 +72,19 @@ function releaseAssets() {
   };
 }
 
-function packageFiles() {
+function releaseAssetsWithoutScripts() {
+  return Object.fromEntries(
+    Object.entries({
+      ...releaseAssets(),
+      "checksums.txt": CHECKSUMS_WITHOUT_SCRIPTS,
+    }).filter(([name]) => !name.startsWith("install.")),
+  );
+}
+
+function packageFiles(checksums = CHECKSUMS) {
   return {
     [PACKAGE]: {
-      "package/checksums.txt": CHECKSUMS,
+      "package/checksums.txt": checksums,
       "package/package.json": JSON.stringify({
         name: PACKAGE,
         version: VERSION,
@@ -92,6 +108,7 @@ function fakeGithub({
   record = { parents: [MERGE], headline: recordHeadline(VERSION) },
   release = { isDraft: false, isImmutable: true, isPrerelease: true },
   assets = releaseAssets(),
+  checksums = CHECKSUMS,
   validRelease = () => true,
   validProvenance = () => true,
 } = {}) {
@@ -116,7 +133,7 @@ function fakeGithub({
     },
     fileAt: (sha, path) => {
       calls.push(["fileAt", sha, path]);
-      return CHECKSUMS;
+      return checksums;
     },
     release: (tag) => {
       calls.push(["release", tag]);
@@ -399,14 +416,14 @@ describe("release:verify › the record", () => {
 });
 
 describe("release:verify › the Release", () => {
-  it("checks each binary against the attestation of the Release and the build provenance signed by build-binaries.yml on a GitHub-hosted runner", async () => {
+  it("checks each binary and install script against the attestation of the Release and the build provenance signed by build-binaries.yml on a GitHub-hosted runner", async () => {
     const { calls } = await verifyWith();
 
     expect(calls.filter(([name]) => name === "verifyReleaseAsset")).toEqual(
-      TARGETS.map(({ asset }) => ["verifyReleaseAsset", TAG, asset]),
+      CHECKED.map((asset) => ["verifyReleaseAsset", TAG, asset]),
     );
     expect(calls.filter(([name]) => name === "verifyAttestation")).toEqual(
-      TARGETS.map(({ asset }) => [
+      CHECKED.map((asset) => [
         "verifyAttestation",
         asset,
         {
@@ -470,6 +487,58 @@ describe("release:verify › the Release", () => {
     ]);
   });
 
+  it("verifies a Release published before the install scripts against a record without their rows", async () => {
+    const { code, err, out, calls } = await verifyWith({
+      github: {
+        assets: releaseAssetsWithoutScripts(),
+        checksums: CHECKSUMS_WITHOUT_SCRIPTS,
+      },
+      registry: { files: packageFiles(CHECKSUMS_WITHOUT_SCRIPTS) },
+    });
+
+    expect(err).toEqual([]);
+    expect(code).toBe(0);
+    expect(out.at(-1)).toBe(
+      SUMMARY.replace("its 2 install scripts", "its 0 install scripts"),
+    );
+    expect(
+      calls
+        .filter(([name]) => name === "verifyAttestation")
+        .map(([, asset]) => asset),
+    ).toEqual(TARGETS.map(({ asset }) => asset));
+  });
+
+  it("names the install scripts a Release lacks when its record lists them", async () => {
+    const { code, err } = await verifyWith({
+      github: { assets: releaseAssetsWithoutScripts(), checksums: CHECKSUMS },
+      registry: { files: packageFiles(CHECKSUMS) },
+    });
+
+    expect(code).toBe(1);
+    expect(err).toContain(
+      `✗ the Release ${TAG} lacks install.sh, install.sh.sha256, install.ps1, install.ps1.sha256`,
+    );
+    expect(err).toContain(`✗ install.sh is missing from the Release ${TAG}`);
+  });
+
+  it("names the install scripts a Release carries when its record does not list them", async () => {
+    const { code, err } = await verifyWith({
+      github: {
+        assets: {
+          ...releaseAssets(),
+          "checksums.txt": CHECKSUMS_WITHOUT_SCRIPTS,
+        },
+        checksums: CHECKSUMS_WITHOUT_SCRIPTS,
+      },
+      registry: { files: packageFiles(CHECKSUMS_WITHOUT_SCRIPTS) },
+    });
+
+    expect(code).toBe(1);
+    expect(err).toEqual([
+      `✗ the Release ${TAG} has install.sh, install.ps1, install.sh.sha256, install.ps1.sha256, which it should not`,
+    ]);
+  });
+
   it("reports a binary, a sha256 file and a checksums.txt of the Release that differ from the record", async () => {
     const { code, err } = await verifyWith({
       github: {
@@ -490,6 +559,17 @@ describe("release:verify › the Release", () => {
       "✗ bcct-darwin-arm64 on the Release does not match checksums.txt of bbbbbbb",
       "✗ bcct-win32-x64.exe.sha256 on the Release does not match checksums.txt of bbbbbbb",
       "✗ checksums.txt on the Release is not the one of bbbbbbb",
+    ]);
+  });
+
+  it("reports an install script of the Release that differs from the record", async () => {
+    const { code, err } = await verifyWith({
+      github: { assets: { ...releaseAssets(), "install.ps1": "edited" } },
+    });
+
+    expect(code).toBe(1);
+    expect(err).toEqual([
+      "✗ install.ps1 on the Release does not match checksums.txt of bbbbbbb",
     ]);
   });
 

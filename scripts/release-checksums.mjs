@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { TARGETS } from "./release-binary.mjs";
+import { CHECKED_ASSETS } from "./release-binary.mjs";
 import { CHECKSUMS_FILE } from "./release-order.mjs";
 import { checkVersions, readVersions } from "./version.mjs";
 
@@ -62,7 +62,7 @@ export function appendChecksums({ root, assetsDir }) {
     );
   }
 
-  const lines = TARGETS.map(({ asset }) =>
+  const lines = CHECKED_ASSETS.map((asset) =>
     checkedLine(assetsDir, version, asset),
   );
 
@@ -75,7 +75,7 @@ export function appendChecksums({ root, assetsDir }) {
 
   appendFileSync(file, `${lines.join("\n")}\n`);
 
-  return TARGETS.map(({ asset }) => asset);
+  return CHECKED_ASSETS;
 }
 
 export function run(args, { root, out, err }) {

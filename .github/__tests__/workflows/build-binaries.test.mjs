@@ -16,9 +16,45 @@ const definition = workflow(FILE);
 const build = definition.jobs.build;
 const packageScripts = JSON.parse(read("package.json")).scripts;
 
-describe("build-binaries.yml builds the 6 native binaries, checks each one and hands them over as artifacts", () => {
-  it("has the build job only", () => {
-    expect(Object.keys(definition.jobs)).toEqual(["build"]);
+describe("build-binaries.yml builds the 6 binaries and the install scripts and hands them over as artifacts", () => {
+  it("has the build and the install-scripts jobs only", () => {
+    expect(Object.keys(definition.jobs)).toEqual(["build", "install-scripts"]);
+  });
+
+  describe("install scripts", () => {
+    const scripts = definition.jobs["install-scripts"];
+
+    it("packages install.sh and install.ps1 with their sha256 through release:binary, at the commit the release names", () => {
+      expect(stepNamed(scripts, "Package").run).toBe(
+        "npm run --silent release:binary -- install-scripts dist",
+      );
+      expect(stepUsing(scripts, "actions/checkout").with).toEqual({
+        ref: "${{ inputs.ref }}",
+        "persist-credentials": false,
+      });
+    });
+
+    it("attests both scripts in this workflow, the signer the verify checks, only when the release asks", () => {
+      const step = stepUsing(scripts, "actions/attest");
+
+      expect(step.if).toBe("inputs.attest");
+      expect(step.with).toEqual({
+        "subject-path": "dist/install.sh\ndist/install.ps1\n",
+      });
+      expect(scripts.permissions).toEqual(build.permissions);
+    });
+
+    it("uploads them under a name the bcct-* download of the release takes, failing when nothing was packaged", () => {
+      expect(stepUsing(scripts, "actions/upload-artifact").with).toEqual({
+        name: "bcct-install-scripts",
+        path: "dist/",
+        "if-no-files-found": "error",
+      });
+    });
+
+    it("runs on one Linux runner, since the scripts are text", () => {
+      expect(scripts["runs-on"]).toBe("ubuntu-24.04");
+    });
   });
 
   it("is called by the release workflow and can be dispatched alone, which builds without publishing anything", () => {

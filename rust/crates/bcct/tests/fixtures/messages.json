@@ -430,7 +430,7 @@
     "healthDetail.launcherMissing": [
       {
         "args": ["alpha 1"],
-        "out": "no launcher in alpha 1. Run 'npx @pedromondek/better-claude-code-telegram'."
+        "out": "no launcher in alpha 1. Run 'npx @pedromondek/better-claude-code-telegram', or the native install of the Release (install.sh or install.ps1)."
       }
     ],
     "healthDetail.launcherNoVersion": "the launcher has no active version. Run 'npx @pedromondek/better-claude-code-telegram'.",
@@ -1688,7 +1688,7 @@
     "healthDetail.launcherMissing": [
       {
         "args": ["alpha 1"],
-        "out": "sem launcher em alpha 1. Rode 'npx @pedromondek/better-claude-code-telegram'."
+        "out": "sem launcher em alpha 1. Rode 'npx @pedromondek/better-claude-code-telegram' ou a instalação nativa da Release (install.sh ou install.ps1)."
       }
     ],
     "healthDetail.launcherNoVersion": "o launcher não tem versão ativa. Rode 'npx @pedromondek/better-claude-code-telegram'.",

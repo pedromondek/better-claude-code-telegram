@@ -29,6 +29,11 @@ import { recordedOpeningRender } from "./fixtures/opening-renders.mjs";
 import { visibleLengthOf } from "./fixtures/visible-length.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..");
+const CHECKED = [
+  ...TARGETS.map(({ asset }) => asset),
+  "install.sh",
+  "install.ps1",
+];
 const VERSION = "0.2.0-beta.1";
 const MERGE = "a".repeat(40);
 const RECORD = "b".repeat(40);
@@ -88,7 +93,7 @@ function project(version = VERSION) {
   }
   setVersion(root, version);
   mkdirSync(assets, { recursive: true });
-  for (const { asset } of TARGETS) {
+  for (const asset of CHECKED) {
     writeFileSync(join(assets, asset), `binary ${asset}`);
     writeFileSync(
       join(assets, `${asset}.sha256`),
@@ -100,8 +105,8 @@ function project(version = VERSION) {
 function recordedChecksums(version = VERSION) {
   return [
     "# version asset sha256",
-    ...TARGETS.map(
-      ({ asset }) => `${version} ${asset} ${sha256(`binary ${asset}`)}`,
+    ...CHECKED.map(
+      (asset) => `${version} ${asset} ${sha256(`binary ${asset}`)}`,
     ),
     "",
   ].join("\n");
@@ -715,9 +720,11 @@ describe("release", () => {
       prerelease: true,
     });
     expect(readFileSync(draft.notesFile, "utf8")).toBe(`${NOTES}\n`);
-    expect(draft.files.map((file) => file.split("/").at(-1))).toEqual(
-      RELEASE_ASSETS,
-    );
+    expect(draft.files.map((file) => file.split("/").at(-1))).toEqual([
+      ...CHECKED.flatMap((asset) => [asset, `${asset}.sha256`]),
+      "checksums.txt",
+    ]);
+    expect(RELEASE_ASSETS).toContain("install.ps1.sha256");
     expect(result.calls.at(-1)).toEqual([
       "publish",
       { tag: `v${VERSION}`, latest: false },
@@ -781,6 +788,19 @@ describe("release", () => {
     expect(result.code).toBe(1);
     expect(result.err[0]).toContain(
       "bcct-linux-x64 does not match the checksum recorded",
+    );
+    expect(result.calls.some(([name]) => name === "createDraft")).toBe(false);
+  });
+
+  it("refuses an install script that does not match the checksums of the recorded commit", () => {
+    project();
+    writeFileSync(join(assets, "install.sh"), "edited");
+
+    const result = runWith(["release", "dist"], { env });
+
+    expect(result.code).toBe(1);
+    expect(result.err[0]).toContain(
+      "install.sh does not match the checksum recorded",
     );
     expect(result.calls.some(([name]) => name === "createDraft")).toBe(false);
   });

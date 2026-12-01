@@ -357,14 +357,48 @@ describe("lint-staged: shell scripts", () => {
     ]);
   });
 
-  it("every shell script lives in .husky or scripts, and each one in scripts has the test named after it", () => {
+  it("runs the test of each install script, named after the script and its extension, without prettier", () => {
+    expect(tasksFor("install/install.sh")).toEqual([
+      ...everyFileTasks("install/install.sh"),
+      'vitest run "install/__tests__/install-sh.test.mjs"',
+    ]);
+    expect(tasksFor("install/install.ps1")).toEqual([
+      ...everyFileTasks("install/install.ps1"),
+      'vitest run "install/__tests__/install-ps1.test.mjs"',
+    ]);
+  });
+
+  it("every install script has the test named after it and its extension", () => {
+    const files = repositoryFiles();
+    const installScripts = files.filter((file) =>
+      /^install\/[^/]+\.(?:sh|ps1)$/u.test(file),
+    );
+
+    expect(installScripts).toEqual([
+      "install/install.ps1",
+      "install/install.sh",
+    ]);
+    expect(
+      installScripts.filter(
+        (file) =>
+          !files.includes(
+            file.replace(/([^/]+)\.(sh|ps1)$/u, "__tests__/$1-$2.test.mjs"),
+          ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("every shell script lives in .husky, scripts or install, and each one in scripts has the test named after it", () => {
     const files = repositoryFiles();
     const shellScripts = files.filter((file) => file.endsWith(".sh"));
 
     expect(shellScripts).not.toEqual([]);
     expect(
       shellScripts.filter(
-        (file) => !file.startsWith(".husky/") && !file.startsWith("scripts/"),
+        (file) =>
+          !file.startsWith(".husky/") &&
+          !file.startsWith("scripts/") &&
+          !file.startsWith("install/"),
       ),
     ).toEqual([]);
     expect(

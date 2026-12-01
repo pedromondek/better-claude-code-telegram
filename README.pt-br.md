@@ -150,6 +150,11 @@ Todas as recomendações estão em [Setup › Segurança](docs/setup/setup.pt-br
 
 Cada etapa, os comandos e onde fica cada coisa estão em [Setup](docs/setup/setup.pt-br.md). Para mudar uma configuração depois, rode a etapa dela (`bcct setup delay`), ou use os comandos `/bcct:` dentro do Claude Code (`/bcct:delay`).
 
+### 🔀 Outras formas de instalar
+
+- **Instalação nativa**, sem Node: o alerta de instalação de cada [Release](https://github.com/pedromondek/better-claude-code-telegram/releases) que traz o `install.sh` e o `install.ps1` mostra o comando daquela versão, `curl -fsSL <Release>/install.sh | sh -s <versão>` no Linux e no macOS e o do PowerShell no Windows. O script baixa do Release o binário da sua plataforma, confere pelo `checksums.txt` dele, instala e roda o setup.
+- **Download manual**: no [Release](https://github.com/pedromondek/better-claude-code-telegram/releases) da versão, baixe o binário da sua plataforma (`bcct-linux-x64`, `bcct-darwin-arm64`, `bcct-win32-x64.exe` e os outros) e pegue o hash dele na linha daquela versão e binário (`<versão> <asset> <sha256>`) do `checksums.txt` do mesmo Release. Depois rode `./bcct-<plataforma> self-install ./bcct-<plataforma> --sha256 <hash> --from release` (depois do `chmod +x` no Linux e no macOS) e `./bcct-<plataforma> setup`.
+
 ## 🚀 Uso
 
 - **Deixe uma sessão só para o Telegram**, a secretária, ou abra a sua sessão orquestradora com `claude --telegram`: veja [Uma sessão para o Telegram](docs/secretary/secretary.pt-br.md).

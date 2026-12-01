@@ -47,7 +47,7 @@ flowchart TD
 
 ## 📋 Requirements
 
-- **Node.js 20.11 or newer** (21.2 or newer on Node 21), only for the `npx` that installs. Once installed, nothing runs on Node: the setup does not check it, and the health checks do not either.
+- **Node.js 20.11 or newer** (21.2 or newer on Node 21), only for the `npx` that installs. Once installed, nothing runs on Node: the setup does not check it, and the health checks do not either. To install without Node, see [Other ways to install](#-other-ways-to-install).
 - **git**, which Claude Code needs to download the plugins. Without it, the plugins step stops and shows how to install it.
 - **Claude Code and Bun** in `PATH`. When one is missing, the setup offers to install it with its official installer. On native Windows it cannot, so install them first (see [Native Windows](../windows/windows.md)).
 - **uv**, only for the transcription, offered when there is neither `uv` nor `python3`.
@@ -56,6 +56,11 @@ flowchart TD
 Declining the installation of `claude` or `bun` is not an error: it shows "Nothing was installed; … is still missing from PATH." and the commands to run by hand. The setup stops there, since it cannot go on without the tool.
 
 The `npx` takes the binary from the npm package of your platform. When npm left that package out, it explains why and, in a terminal, offers to download the binary from the GitHub Release, checked against `checksums.txt`; `--download-binary` downloads it without asking.
+
+## 🔀 Other ways to install
+
+- **Native install**, with no Node: the install alert of each [Release](https://github.com/pedromondek/better-claude-code-telegram/releases) that ships `install.sh` and `install.ps1` shows the command of that version, `curl -fsSL <Release>/install.sh | sh -s <version>` on Linux and macOS and the PowerShell one (`install.ps1`) on Windows. The script downloads the binary of the platform, checks it against the `checksums.txt` of that Release, runs `bcct self-install` and then the setup.
+- **Manual download**: from the [Release](https://github.com/pedromondek/better-claude-code-telegram/releases) of the version, download the binary of your platform (`bcct-linux-x64`, `bcct-darwin-arm64`, `bcct-win32-x64.exe` and the others) and take its hash from the line of that version and binary (`<version> <asset> <sha256>`) in the `checksums.txt` of the same Release. Then run `./bcct-<platform> self-install ./bcct-<platform> --sha256 <hash> --from release` (after `chmod +x` on Linux and macOS) and `./bcct-<platform> setup`.
 
 ## 🪜 The steps
 

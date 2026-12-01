@@ -62,7 +62,7 @@ describe("verify-release.yml checks the published Release and npm packages again
     });
   });
 
-  it("only reads the code and the attestations of the binaries", () => {
+  it("only reads the code and the attestations of the binaries and install scripts", () => {
     expect(verify.permissions).toEqual({
       contents: "read",
       attestations: "read",

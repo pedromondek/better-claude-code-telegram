@@ -1252,7 +1252,7 @@ fn the_launcher_check_names_the_active_version_and_its_channel() {
 
 #[test]
 fn a_missing_or_not_executable_launcher_fails_and_says_to_run_the_setup() {
-    let missing = format!("✘ Launcher: no launcher in {{root}}/app/bin. {RUN_SETUP}");
+    let missing = "✘ Launcher: no launcher in {root}/app/bin. Run 'npx @pedromondek/better-claude-code-telegram', or the native install of the Release (install.sh or install.ps1).".to_owned();
 
     assert_eq!(
         install_row(&healthy(), "Launcher", &|root| {
@@ -1834,7 +1834,7 @@ fn says_the_io_failure_of_a_fix_in_the_chosen_language() {
 
 #[test]
 fn what_cannot_be_fixed_is_only_recommended() {
-    let missing = "  - Launcher: no launcher in {root}/app/bin. Run 'npx @pedromondek/better-claude-code-telegram'.\n";
+    let missing = "  - Launcher: no launcher in {root}/app/bin. Run 'npx @pedromondek/better-claude-code-telegram', or the native install of the Release (install.sh or install.ps1).\n";
     let no_launcher = |root: &Path| std::fs::remove_file(root.join("app/bin/bcct")).unwrap();
 
     let fixed = fixing(

@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       attest:
-        description: Attest each binary with the provenance of this build, which only the release asks for
+        description: Attest each binary and install script with the provenance of this build, which only the release asks for
         required: false
         type: boolean
         default: false
@@ -130,5 +130,46 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.asset }}
+          path: dist/
+          if-no-files-found: error
+
+  install-scripts:
+    name: Package the install scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # actions/attest signs the provenance with the OIDC token of this job
+      attestations: write # actions/attest stores the attestation in the repository
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Package
+        run: npm run --silent release:binary -- install-scripts dist
+
+      - name: Attest
+        if: inputs.attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/install.sh
+            dist/install.ps1
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bcct-install-scripts
           path: dist/
           if-no-files-found: error

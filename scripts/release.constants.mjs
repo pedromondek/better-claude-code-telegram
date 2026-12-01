@@ -28,6 +28,8 @@ export const ANNOUNCE_PAUSE_MS = 1000;
 export const ANNOUNCE_RETRIES = 3;
 export const BINARY_NAME = "bcct";
 export const RUST_TARGET_DIR = "rust/target";
+export const INSTALL_SH = "install.sh";
+export const INSTALL_PS1 = "install.ps1";
 
 export function binaryFileName(os) {
   return os === "win32" ? `${BINARY_NAME}.exe` : BINARY_NAME;

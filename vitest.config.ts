@@ -11,6 +11,7 @@ export default defineConfig({
       ".claude/hooks/__tests__/**/*.test.mjs",
       ".github/__tests__/**/*.test.mjs",
       "npm/__tests__/**/*.test.mjs",
+      "install/__tests__/**/*.test.mjs",
     ],
     exclude: ["**/node_modules/**", E2E_TESTS],
     setupFiles: ["./vitest.setup.ts"],

@@ -1,8 +1,13 @@
 import { REPOSITORY, SETUP_COMMAND } from "../npm/shim/shim.constants.mjs";
+import { releaseUrl as releaseAssetUrl } from "../npm/shim/shim.mjs";
 import { PATCH_NOTES_LANGUAGES } from "./patch-notes.constants.mjs";
 import { installCommand } from "./release-npm-publish.mjs";
 import { openingLines } from "./release-opening.mjs";
-import { ANNOUNCE_CHANNELS } from "./release.constants.mjs";
+import {
+  ANNOUNCE_CHANNELS,
+  INSTALL_PS1,
+  INSTALL_SH,
+} from "./release.constants.mjs";
 import { parseVersion } from "./version.mjs";
 
 const COMMENT_START = "<!--";
@@ -118,6 +123,14 @@ export function installAlert(version) {
     ...codeBlock(installCommand(version)),
     "📌 **This exact version · Esta versão exata**",
     ...codeBlock(`${SETUP_COMMAND}@${version}`),
+    "📦 **Native install · Instalação nativa**",
+    ...codeBlock(
+      `curl -fsSL ${releaseAssetUrl(version, INSTALL_SH)} | sh -s ${version}`,
+    ),
+    "Windows (PowerShell):",
+    ...codeBlock(
+      `& ([scriptblock]::Create((irm ${releaseAssetUrl(version, INSTALL_PS1)}))) ${version}`,
+    ),
     `Then · Depois: \`${LAUNCH_COMMAND}\``,
   ]);
 }

@@ -19,6 +19,11 @@ import { CHECKSUMS_FILE } from "../release-order.mjs";
 import { VERSION_FILES, setVersion } from "../version.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..");
+const ASSETS = [
+  ...TARGETS.map(({ asset }) => asset),
+  "install.sh",
+  "install.ps1",
+];
 const VERSION = "0.2.0";
 const HEADER = "# version asset sha256";
 
@@ -35,7 +40,7 @@ function project(version = VERSION) {
   }
   setVersion(root, version);
   mkdirSync(join(root, "dist"), { recursive: true });
-  for (const { asset } of TARGETS) {
+  for (const asset of ASSETS) {
     writeFileSync(join(root, "dist", asset), `binary ${asset}`);
     writeFileSync(
       join(root, "dist", `${asset}.sha256`),
@@ -64,12 +69,12 @@ describe("appendChecksums", () => {
   it("creates the file with its header and one line per asset of the version, in the order of the build", () => {
     project();
 
-    expect(append()).toEqual(TARGETS.map(({ asset }) => asset));
+    expect(append()).toEqual(ASSETS);
     expect(checksums()).toBe(
       [
         HEADER,
-        ...TARGETS.map(
-          ({ asset }) => `${VERSION} ${asset} ${sha256(`binary ${asset}`)}`,
+        ...ASSETS.map(
+          (asset) => `${VERSION} ${asset} ${sha256(`binary ${asset}`)}`,
         ),
         "",
       ].join("\n"),
@@ -85,7 +90,7 @@ describe("appendChecksums", () => {
     append();
 
     expect(checksums().startsWith(earlier)).toBe(true);
-    expect(checksums().split("\n")).toHaveLength(2 + TARGETS.length + 1);
+    expect(checksums().split("\n")).toHaveLength(2 + ASSETS.length + 1);
   });
 
   it("adds the missing line break before appending to a file that ends without one", () => {
@@ -107,7 +112,7 @@ describe("appendChecksums", () => {
     project();
     append();
 
-    for (const { asset } of TARGETS) {
+    for (const asset of ASSETS) {
       expect(expectedHash(checksums(), VERSION, asset)).toBe(
         sha256(`binary ${asset}`),
       );
@@ -199,7 +204,7 @@ describe("run", () => {
     expect(runWith(["dist"])).toEqual({
       code: 0,
       out: [
-        `✓ ${TARGETS.length} lines of v${VERSION} added to ${CHECKSUMS_FILE}`,
+        `✓ ${ASSETS.length} lines of v${VERSION} added to ${CHECKSUMS_FILE}`,
       ],
       err: [],
     });

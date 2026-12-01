@@ -11,6 +11,13 @@ export const scriptTestOf = (file) =>
     `${basename(file, ".sh")}.test.mjs`,
   );
 
+export const installTestOf = (file) =>
+  join(
+    relative(process.cwd(), dirname(file)),
+    "__tests__",
+    `${basename(file).replace(".", "-")}.test.mjs`,
+  );
+
 export default {
   "*": (files) => [
     `secretlint --no-glob ${quoted(files)}`,
@@ -69,5 +76,8 @@ export default {
   "{.husky/*,.husky/**/*.sh}": () => ["npm run --silent test:hooks"],
   "scripts/**/*.sh": (files) => [
     `vitest run --passWithNoTests ${quoted(files.map(scriptTestOf))}`,
+  ],
+  "install/*.{sh,ps1}": (files) => [
+    `vitest run ${quoted(files.map(installTestOf))}`,
   ],
 };

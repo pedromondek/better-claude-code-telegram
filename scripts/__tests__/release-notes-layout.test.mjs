@@ -26,6 +26,14 @@ const installFor = (command, version = VERSION) =>
     "> ```",
     `> npx @pedromondek/better-claude-code-telegram@${version}`,
     "> ```",
+    "> 📦 **Native install · Instalação nativa**",
+    "> ```",
+    `> curl -fsSL https://github.com/pedromondek/better-claude-code-telegram/releases/download/v${version}/install.sh | sh -s ${version}`,
+    "> ```",
+    "> Windows (PowerShell):",
+    "> ```",
+    `> & ([scriptblock]::Create((irm https://github.com/pedromondek/better-claude-code-telegram/releases/download/v${version}/install.ps1))) ${version}`,
+    "> ```",
     "> Then · Depois: `claude --telegram`",
   ].join("\n");
 const updateFor = (command) =>
