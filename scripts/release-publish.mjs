@@ -12,7 +12,7 @@ import { dirname, join, resolve } from "node:path";
 import { REPOSITORY } from "../npm/shim/shim.constants.mjs";
 import { featuresFiles } from "./features-doc.mjs";
 import { markdownRenderer } from "./patch-notes.mjs";
-import { TARGETS } from "./release-binary.mjs";
+import { CHECKED_ASSETS } from "./release-binary.mjs";
 import { appendChecksums } from "./release-checksums.mjs";
 import { notesPath } from "./release-notes-layout.mjs";
 import { CHECKSUMS_FILE } from "./release-order.mjs";
@@ -26,7 +26,7 @@ import { STABLE_BRANCH } from "./release.constants.mjs";
 import { parseVersion } from "./version.mjs";
 
 export const RELEASE_ASSETS = [
-  ...TARGETS.flatMap(({ asset }) => [asset, `${asset}.sha256`]),
+  ...CHECKED_ASSETS.flatMap((asset) => [asset, `${asset}.sha256`]),
   "checksums.txt",
 ];
 
@@ -216,7 +216,7 @@ function record({ root, env, github, assetsDir, render, out }) {
     branch: BASE_BRANCH,
     expectedHead: merge,
     headline: recordHeadline(version),
-    body: `Records the checksums of the 6 binaries of v${version}, built at ${merge}, its release notes and the feature docs built from them.`,
+    body: `Records the checksums of the binaries and install scripts of v${version}, built at ${merge}, its release notes and the feature docs built from them.`,
     files: [CHECKSUMS_FILE, notesFile, ...features.map(({ path }) => path)].map(
       (path) => ({
         path,
@@ -242,7 +242,7 @@ function recordedHashes(text, version) {
 function checkAssets({ assetsDir, version, commit, checksums }) {
   const recorded = recordedHashes(checksums, version);
 
-  for (const { asset } of TARGETS) {
+  for (const asset of CHECKED_ASSETS) {
     const path = join(assetsDir, asset);
 
     if (!existsSync(path)) {
@@ -253,7 +253,7 @@ function checkAssets({ assetsDir, version, commit, checksums }) {
 
     if (recorded.get(asset) !== hash) {
       throw new Error(
-        `${asset} does not match the checksum recorded in ${short(commit)}: these binaries come from another build, so re-run only the failed jobs of the run that recorded them, or release a new version`,
+        `${asset} does not match the checksum recorded in ${short(commit)}: these files come from another build, so re-run only the failed jobs of the run that recorded them, or release a new version`,
       );
     }
   }

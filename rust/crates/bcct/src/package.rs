@@ -22,10 +22,25 @@ macro_rules! repository_url {
 pub const NPM_PACKAGE: &str = crate::npm_package!();
 pub const SETUP_COMMAND: &str = crate::setup_command!();
 pub const REPOSITORY_URL: &str = crate::repository_url!();
+pub const INSTALL_SCRIPT_POSIX: &str = "install.sh";
+pub const INSTALL_SCRIPT_WINDOWS: &str = "install.ps1";
 
 #[cfg(test)]
 mod tests {
-    use super::{NPM_PACKAGE, REPOSITORY_URL, SETUP_COMMAND};
+    use super::{
+        INSTALL_SCRIPT_POSIX, INSTALL_SCRIPT_WINDOWS, NPM_PACKAGE, REPOSITORY_URL, SETUP_COMMAND,
+    };
+
+    #[test]
+    fn finds_each_install_script_in_the_install_folder() {
+        for name in [INSTALL_SCRIPT_POSIX, INSTALL_SCRIPT_WINDOWS] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../install")
+                .join(name);
+
+            assert!(path.is_file(), "{name}");
+        }
+    }
 
     #[test]
     fn the_repository_url_is_the_one_in_the_root_package_json() {

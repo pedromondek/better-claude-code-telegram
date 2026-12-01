@@ -1,5 +1,5 @@
 use crate::launch::TELEGRAM_COMMAND;
-use crate::package::SETUP_COMMAND;
+use crate::package::{INSTALL_SCRIPT_POSIX, INSTALL_SCRIPT_WINDOWS, SETUP_COMMAND};
 use crate::setup_run::SET_FLAG;
 use crate::update::UPDATE_COMMAND;
 
@@ -343,7 +343,11 @@ pub(super) const MESSAGES: Messages = Messages {
             format!("{script} is out of date. Run '{SETUP_COMMAND} plugin'.")
         },
         launcher_active: |version, channel| format!("version {version} active ({channel})"),
-        launcher_missing: |folder| format!("no launcher in {folder}. Run '{SETUP_COMMAND}'."),
+        launcher_missing: |folder| {
+            format!(
+                "no launcher in {folder}. Run '{SETUP_COMMAND}', or the native install of the Release ({INSTALL_SCRIPT_POSIX} or {INSTALL_SCRIPT_WINDOWS})."
+            )
+        },
         launcher_no_version: concat!(
             "the launcher has no active version. Run '",
             crate::setup_command!(),

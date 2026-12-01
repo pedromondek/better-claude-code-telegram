@@ -131,7 +131,7 @@ Every recommendation is in [Setup › Security](docs/setup/setup.md#-security).
 
 - Linux or macOS, on x64 or arm64. Native Windows has basic support: see [Native Windows](docs/windows/windows.md).
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Bun](https://bun.sh) and git on the `PATH`. On Linux and macOS, the setup offers to install a missing Claude Code or Bun with its official installer.
-- Node.js 24.11 or newer, only for the `npx` that installs. The installed `bcct` and the channel do not use Node.
+- Node.js 20.11 or newer (21.2 or newer on Node 21), only for the `npx` that installs. The installed `bcct` and the channel do not use Node.
 - Optional, for voice transcription: Python 3 with `venv`, or [uv](https://docs.astral.sh/uv/).
 - Optional, for diagrams sent as images: [`@mermaid-js/mermaid-cli`](https://github.com/mermaid-js/mermaid-cli) (`mmdc`).
 
@@ -149,6 +149,11 @@ Every recommendation is in [Setup › Security](docs/setup/setup.md#-security).
 3. Open a new terminal, so the shell loads the `claude --telegram` function.
 
 Each step, the commands and where everything lives are in [Setup](docs/setup/setup.md). To change one setting later, run its step (`bcct setup delay`), or use the `/bcct:` commands inside Claude Code (`/bcct:delay`).
+
+### 🔀 Other ways to install
+
+- **Native install**, with no Node: the install alert of each [Release](https://github.com/pedromondek/better-claude-code-telegram/releases) that ships `install.sh` and `install.ps1` shows the command of that version, `curl -fsSL <Release>/install.sh | sh -s <version>` on Linux and macOS and the PowerShell one on Windows. The script downloads the binary of your platform from the Release, checks it against its `checksums.txt`, installs it and runs the setup.
+- **Manual download**: from the [Release](https://github.com/pedromondek/better-claude-code-telegram/releases) of the version, download the binary of your platform (`bcct-linux-x64`, `bcct-darwin-arm64`, `bcct-win32-x64.exe` and the others) and take its hash from the line of that version and binary (`<version> <asset> <sha256>`) in the `checksums.txt` of the same Release. Then run `./bcct-<platform> self-install ./bcct-<platform> --sha256 <hash> --from release` (after `chmod +x` on Linux and macOS) and `./bcct-<platform> setup`.
 
 ## 🚀 Usage
 

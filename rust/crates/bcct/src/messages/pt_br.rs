@@ -1,5 +1,5 @@
 use crate::launch::TELEGRAM_COMMAND;
-use crate::package::SETUP_COMMAND;
+use crate::package::{INSTALL_SCRIPT_POSIX, INSTALL_SCRIPT_WINDOWS, SETUP_COMMAND};
 use crate::setup_run::SET_FLAG;
 use crate::update::UPDATE_COMMAND;
 
@@ -339,7 +339,11 @@ pub(super) const MESSAGES: Messages = Messages {
             format!("{script} está desatualizado. Rode '{SETUP_COMMAND} plugin'.")
         },
         launcher_active: |version, channel| format!("versão {version} ativa ({channel})"),
-        launcher_missing: |folder| format!("sem launcher em {folder}. Rode '{SETUP_COMMAND}'."),
+        launcher_missing: |folder| {
+            format!(
+                "sem launcher em {folder}. Rode '{SETUP_COMMAND}' ou a instalação nativa da Release ({INSTALL_SCRIPT_POSIX} ou {INSTALL_SCRIPT_WINDOWS})."
+            )
+        },
         launcher_no_version: concat!(
             "o launcher não tem versão ativa. Rode '",
             crate::setup_command!(),

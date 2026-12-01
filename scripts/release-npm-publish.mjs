@@ -102,6 +102,16 @@ function moveLatest({ env, npm, out }) {
     return;
   }
 
+  const unserved = packagesInOrder().filter(
+    (name) => !npm.published(`${name}@${version}`),
+  );
+
+  if (unserved.length > 0) {
+    throw new Error(
+      `npm does not serve ${version} of ${unserved.join(", ")} yet: approve the staged packages on npmjs.com (Staged Packages tab) and re-run the failed jobs of the release`,
+    );
+  }
+
   for (const name of packagesInOrder()) {
     const current = npm.distTags(name)[LATEST];
 

@@ -44,6 +44,14 @@ What goes between the markers is the body of the GitHub Release as it is: the En
 > ```
 > npx @pedromondek/better-claude-code-telegram@<version>
 > ```
+> 📦 **Native install · Instalação nativa**
+> ```
+> curl -fsSL https://github.com/pedromondek/better-claude-code-telegram/releases/download/v<version>/install.sh | sh -s <version>
+> ```
+> Windows (PowerShell):
+> ```
+> & ([scriptblock]::Create((irm https://github.com/pedromondek/better-claude-code-telegram/releases/download/v<version>/install.ps1))) <version>
+> ```
 > Then · Depois: `claude --telegram`
 
 > [!IMPORTANT]
@@ -82,7 +90,7 @@ What goes between the markers is the body of the GitHub Release as it is: the En
 </details>
 ````
 
-- **The alerts stay outside the blocks:** GitHub renders an alert inside `<details>` as a plain quote with the `[!TIP]` text showing. The prepare workflow writes the four alerts with `followAlert`, `installAlert`, `updateAlert` and `legendAlert` (`scripts/release-notes-layout.mjs`): the TIP with the handles of `ANNOUNCE_CHANNELS` in `scripts/release.constants.mjs`, one IMPORTANT with the install command on the dist-tag of a pre-release (`alpha`, `beta`, `next`) or with no tag for a stable version, plus the command of the exact version, and a second IMPORTANT with the update commands. A version that gathers others (step 1 of "Process") also gets, before the legend, the 📦 includes NOTE from `includesAlert`, linking the Release of each gathered version. The notes keep the TIP, both IMPORTANT alerts and the includes NOTE as they are and trim the legend (section "Emojis"). After the announcement, its `link` job writes a hidden `<!-- 📣 Telegram: … -->` comment at the end of the Release; the notes never write it. The announcement takes its captions only from the language blocks and its opening MP4s from the opening comments, so no alert becomes a post.
+- **The alerts stay outside the blocks:** GitHub renders an alert inside `<details>` as a plain quote with the `[!TIP]` text showing. The prepare workflow writes the four alerts with `followAlert`, `installAlert`, `updateAlert` and `legendAlert` (`scripts/release-notes-layout.mjs`): the TIP with the handles of `ANNOUNCE_CHANNELS` in `scripts/release.constants.mjs`, one IMPORTANT with the install command on the dist-tag of a pre-release (`alpha`, `beta`, `next`) or with no tag for a stable version, plus the command of the exact version and the native install of that version (the `install.sh` and `install.ps1` of its Release), and a second IMPORTANT with the update commands. A version that gathers others (step 1 of "Process") also gets, before the legend, the 📦 includes NOTE from `includesAlert`, linking the Release of each gathered version. The notes keep the TIP, both IMPORTANT alerts and the includes NOTE as they are and trim the legend (section "Emojis"). After the announcement, its `link` job writes a hidden `<!-- 📣 Telegram: … -->` comment at the end of the Release; the notes never write it. The announcement takes its captions only from the language blocks and its opening MP4s from the opening comments, so no alert becomes a post.
 - **The flags stay** in the block titles and in the TIP: Windows has no glyph for country flags and shows them as the letters US and BR, which still read as the language.
 - **The pt-br block is a faithful version of the en-us one**, section by section and item by item, in correct Portuguese with every accent; it is written from the en-us text, never with fewer or more items.
 

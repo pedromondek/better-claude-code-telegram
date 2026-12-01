@@ -6,7 +6,7 @@ On native Windows the support is basic: the setup, the `bcct` command and the Te
 
 ## 📋 Requirements
 
-- **Node.js 24.11 or newer** on the Windows `PATH`, only for the `npx` that installs. With nvm-windows, `nvm install 24` and `nvm use 24`.
+- **Node.js 20.11 or newer** (21.2 or newer on Node 21) on the Windows `PATH`, only for the `npx` that installs. With nvm-windows, `nvm install 24` and `nvm use 24`.
 - **Git for Windows.**
 - **Claude Code and Bun** on the Windows `PATH`, installed before the setup: the setup cannot install them on Windows, since their installers run through `sh`. The native Claude Code installer puts `claude.exe` in `%USERPROFILE%\.local\bin` without changing the `PATH`; add that folder to your user `PATH`.
 

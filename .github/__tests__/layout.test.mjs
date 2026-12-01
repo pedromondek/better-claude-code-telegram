@@ -28,6 +28,7 @@ const EXTRA_PERMISSIONS = {
   "audit-plugin-dependencies.yml > audit": WRITE_ISSUES,
   "audit-workflows.yml > audit": READ_ISSUES,
   "build-binaries.yml > build": ATTEST,
+  "build-binaries.yml > install-scripts": ATTEST,
   "check-pull-request-notes.yml > patch-notes": {
     contents: "read",
     "pull-requests": "read",

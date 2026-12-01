@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { NODE_ENGINE } from "../../../npm/shim/shim.constants.mjs";
 import { MERGED_PR_CHOICES } from "../../../scripts/merged-pr.mjs";
 import {
   describeTaskContract,
@@ -22,8 +23,12 @@ const gateStep = stepNamed(checks, "Checks");
 const modules = stepById(checks, "modules");
 
 describe("push-checks.yml runs the pre-push on the server, called by ci.yml or by hand", () => {
-  it("has the target and the checks jobs only", () => {
-    expect(Object.keys(definition.jobs)).toEqual(["target", "checks"]);
+  it("has the target, the checks and the shim-node jobs only", () => {
+    expect(Object.keys(definition.jobs)).toEqual([
+      "target",
+      "checks",
+      "shim-node",
+    ]);
   });
 
   it("runs when called and on manual dispatch only", () => {
@@ -279,6 +284,32 @@ describe("push-checks.yml runs the pre-push on the server, called by ci.yml or b
       expect(indexOf(checks, swap)).toBeLessThan(indexOf(checks, tests));
       expect(checks.steps.at(-1)).toBe(tests);
     });
+  });
+});
+
+describe("push-checks.yml runs the npm shim on the oldest Node it declares", () => {
+  const shimNode = definition.jobs["shim-node"];
+  const smoke = stepNamed(shimNode, "npm shim on its oldest Node");
+
+  it("sets up the oldest Node of the engines range of the published shim", () => {
+    expect(stepUsing(shimNode, "actions/setup-node").with["node-version"]).toBe(
+      NODE_ENGINE.match(/\d+\.\d+\.\d+/u)[0],
+    );
+  });
+
+  it("installs the shim and runs bcct through its entry point, the way npx does", () => {
+    expect(smoke.run).toBe("npm run --silent shim:node-smoke");
+    expect(packageScripts["shim:node-smoke"]).toBe(
+      "node scripts/shim-node-smoke.mjs",
+    );
+  });
+
+  it("checks the commit of the chosen pull request, like the checks job", () => {
+    expect(shimNode.needs).toEqual(["target"]);
+    expect(shimNode.if).toBe(checks.if);
+    expect(stepUsing(shimNode, "actions/checkout").with.ref).toBe(
+      "${{ needs.target.outputs.sha }}",
+    );
   });
 });
 

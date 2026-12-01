@@ -12,7 +12,12 @@ import { join } from "node:path";
 
 import { expectedHash } from "../npm/shim/shim.mjs";
 import { PACKAGE, REPOSITORY } from "../npm/shim/shim.constants.mjs";
-import { TARGETS, sha256Line } from "./release-binary.mjs";
+import {
+  CHECKED_ASSETS,
+  INSTALL_SCRIPTS,
+  TARGETS,
+  sha256Line,
+} from "./release-binary.mjs";
 import { distTagOf } from "./release-npm-publish.mjs";
 import { platformOf } from "./release-npm.mjs";
 import { CHECKSUMS_FILE, compareVersions } from "./release-order.mjs";
@@ -73,9 +78,24 @@ function recordOf(github, number) {
   return { version, tag, commit };
 }
 
-function assetProblem(tag, names) {
-  const missing = RELEASE_ASSETS.filter((name) => !names.includes(name));
-  const extra = names.filter((name) => !RELEASE_ASSETS.includes(name));
+function expectedAssets({ checksums, version }) {
+  const unrecorded = INSTALL_SCRIPTS.filter(
+    (script) => expectedHash(checksums, version, script) === null,
+  );
+  const recorded = (name) =>
+    !unrecorded.some(
+      (script) => name === script || name === `${script}.sha256`,
+    );
+
+  return {
+    checked: CHECKED_ASSETS.filter(recorded),
+    published: RELEASE_ASSETS.filter(recorded),
+  };
+}
+
+function assetProblem(tag, names, published) {
+  const missing = published.filter((name) => !names.includes(name));
+  const extra = names.filter((name) => !published.includes(name));
   const parts = [
     ...(missing.length > 0 ? [`lacks ${missing.join(", ")}`] : []),
     ...(extra.length > 0
@@ -100,7 +120,7 @@ function releaseMarks(found, { tag, version }) {
   ];
 }
 
-function downloadedHashes(dir, { tag, version, commit, checksums }) {
+function downloadedHashes(dir, { tag, version, commit, checksums }, checked) {
   const problems = [];
   const read = (name) => {
     const path = join(dir, name);
@@ -113,7 +133,7 @@ function downloadedHashes(dir, { tag, version, commit, checksums }) {
     return readFileSync(path);
   };
 
-  for (const { asset } of TARGETS) {
+  for (const asset of checked) {
     const expected = expectedHash(checksums, version, asset);
     const binary = read(asset);
     const line = read(`${asset}.sha256`);
@@ -145,9 +165,10 @@ function downloadedHashes(dir, { tag, version, commit, checksums }) {
   return problems;
 }
 
-function attestationProblems(github, dir, tag) {
-  return TARGETS.filter(({ asset }) => existsSync(join(dir, asset))).flatMap(
-    ({ asset }) => {
+function attestationProblems(github, dir, tag, checked) {
+  return checked
+    .filter((asset) => existsSync(join(dir, asset)))
+    .flatMap((asset) => {
       const file = join(dir, asset);
 
       return [
@@ -161,8 +182,7 @@ function attestationProblems(github, dir, tag) {
           ? []
           : [`${asset} has no valid build provenance from ${BUILD_WORKFLOW}`]),
       ];
-    },
-  );
+    });
 }
 
 function releaseProblems(github, record) {
@@ -173,6 +193,7 @@ function releaseProblems(github, record) {
   }
 
   const dir = mkdtempSync(join(tmpdir(), "bcct-verify-"));
+  const { checked, published } = expectedAssets(record);
 
   try {
     github.download(record.tag, dir);
@@ -182,9 +203,10 @@ function releaseProblems(github, record) {
       ...assetProblem(
         record.tag,
         found.assets.map(({ name }) => name),
+        published,
       ),
-      ...downloadedHashes(dir, record),
-      ...attestationProblems(github, dir, record.tag),
+      ...downloadedHashes(dir, record, checked),
+      ...attestationProblems(github, dir, record.tag, checked),
     ];
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -341,9 +363,13 @@ async function verify({ env, github, registry, tools, out }) {
     return problems;
   }
 
+  const scripts = expectedAssets(record).checked.filter((asset) =>
+    INSTALL_SCRIPTS.includes(asset),
+  );
+
   output(env, { commit, version });
   out(
-    `✓ ${tag}: the Release, its 6 binaries and the 7 npm packages match checksums.txt of ${short(commit)}`,
+    `✓ ${tag}: the Release, its ${TARGETS.length} binaries, its ${scripts.length} install scripts and the 7 npm packages match checksums.txt of ${short(commit)}`,
   );
 
   return [];

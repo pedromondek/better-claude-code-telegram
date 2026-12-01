@@ -3,7 +3,12 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { RUST_TARGET_DIR, binaryFileName } from "./release.constants.mjs";
+import {
+  INSTALL_PS1,
+  INSTALL_SH,
+  RUST_TARGET_DIR,
+  binaryFileName,
+} from "./release.constants.mjs";
 import { readVersions } from "./version.mjs";
 
 export const TARGETS = [
@@ -51,7 +56,16 @@ export const TARGETS = [
   },
 ];
 
-const USAGE = "usage: npm run release:binary -- <target> <output folder>";
+export const INSTALL_SCRIPTS = [INSTALL_SH, INSTALL_PS1];
+export const CHECKED_ASSETS = [
+  ...TARGETS.map(({ asset }) => asset),
+  ...INSTALL_SCRIPTS,
+];
+
+const USAGE =
+  "usage: npm run release:binary -- <target | install-scripts> <output folder>";
+const INSTALL_SCRIPTS_MODE = "install-scripts";
+const INSTALL_FOLDER = "install";
 const C_RUNTIME = /^(?:vcruntime|msvcp|ucrtbase|api-ms-win-crt-)/iu;
 const ARCH_LINE = /^Arch: (\S+)$/mu;
 const NEEDED_BLOCK = /^NeededLibraries \[\n([\s\S]*?)^\]$/mu;
@@ -152,21 +166,31 @@ export function packageBinary({
     );
   }
 
+  return packageAsset({ source: binary, outDir, asset: entry.asset });
+}
+
+function packageAsset({ source, outDir, asset }) {
   const sha256 = createHash("sha256")
-    .update(readFileSync(binary))
+    .update(readFileSync(source))
     .digest("hex");
 
   mkdirSync(outDir, { recursive: true });
-  copyFileSync(binary, join(outDir, entry.asset));
-  writeFileSync(
-    join(outDir, `${entry.asset}.sha256`),
-    sha256Line(sha256, entry.asset),
-  );
+  copyFileSync(source, join(outDir, asset));
+  writeFileSync(join(outDir, `${asset}.sha256`), sha256Line(sha256, asset));
 
-  return { asset: entry.asset, sha256 };
+  return { asset, sha256 };
 }
 
-export function run(args, { root, packageBinary: pack, out, err }) {
+export function packageInstallScripts({ root, outDir }) {
+  return INSTALL_SCRIPTS.map((asset) =>
+    packageAsset({ source: join(root, INSTALL_FOLDER, asset), outDir, asset }),
+  );
+}
+
+export function run(
+  args,
+  { root, packageBinary: pack, packageInstallScripts: packScripts, out, err },
+) {
   if (args.length !== 2) {
     err(USAGE);
 
@@ -176,6 +200,16 @@ export function run(args, { root, packageBinary: pack, out, err }) {
   const [target, outDir] = args;
 
   try {
+    if (target === INSTALL_SCRIPTS_MODE) {
+      for (const { asset, sha256 } of packScripts({
+        outDir: resolve(root, outDir),
+      })) {
+        out(`✓ ${asset} packaged (sha256 ${sha256})`);
+      }
+
+      return 0;
+    }
+
     const { asset, sha256 } = pack({ target, outDir: resolve(root, outDir) });
 
     out(`✓ ${asset} checked and packaged (sha256 ${sha256})`);
@@ -215,6 +249,8 @@ if (import.meta.main) {
           execFileSync(binary, ["--version"], { encoding: "utf8" }),
       });
     },
+    packageInstallScripts: (options) =>
+      packageInstallScripts({ root, ...options }),
     out: (line) => console.log(line),
     err: (line) => console.error(line),
   });

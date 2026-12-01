@@ -8,8 +8,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   COMMAND,
+  DOWNLOAD_FLAG,
+  NODE_ENGINE,
+  NPM_ORIGIN,
   PACKAGE,
   PLATFORMS,
+  RELEASE_ORIGIN,
   SETUP_COMMAND,
 } from "../shim/shim.constants.mjs";
 import {
@@ -48,6 +52,16 @@ describe("the package", () => {
 
   it("names the setup command as npx with the scoped package", () => {
     expect(SETUP_COMMAND).toBe("npx @pedromondek/better-claude-code-telegram");
+  });
+
+  it("declares Node 20.11 on the 20 line and 21.2 or newer, the ones with import.meta.dirname", () => {
+    expect(NODE_ENGINE).toBe("^20.11.0 || >=21.2.0");
+  });
+
+  it("names the download flag and the origins that bcct self-install takes in --from", () => {
+    expect(DOWNLOAD_FLAG).toBe("--download-binary");
+    expect(NPM_ORIGIN).toBe("npm");
+    expect(RELEASE_ORIGIN).toBe("release");
   });
 });
 

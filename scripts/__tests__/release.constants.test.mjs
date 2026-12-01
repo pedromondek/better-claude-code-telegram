@@ -7,6 +7,8 @@ import {
   ANNOUNCE_PAUSE_MS,
   ANNOUNCE_RETRIES,
   BINARY_NAME,
+  INSTALL_PS1,
+  INSTALL_SH,
   RUST_TARGET_DIR,
   TELEGRAM_API,
   binaryFileName,
@@ -49,5 +51,14 @@ describe("release.constants › binary", () => {
   it("points the default build folder next to the Rust workspace", () => {
     expect(RUST_TARGET_DIR).toBe("rust/target");
     expect(existsSync(join(dirname(RUST_TARGET_DIR), "Cargo.toml"))).toBe(true);
+  });
+});
+
+describe("release.constants › install scripts", () => {
+  it("names the install scripts as the files of install/", () => {
+    expect(INSTALL_SH).toBe("install.sh");
+    expect(INSTALL_PS1).toBe("install.ps1");
+    expect(existsSync(join("install", INSTALL_SH))).toBe(true);
+    expect(existsSync(join("install", INSTALL_PS1))).toBe(true);
   });
 });

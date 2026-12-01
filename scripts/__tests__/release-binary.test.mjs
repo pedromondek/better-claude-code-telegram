@@ -12,9 +12,12 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  CHECKED_ASSETS,
+  INSTALL_SCRIPTS,
   TARGETS,
   binaryProblems,
   packageBinary,
+  packageInstallScripts,
   run,
   targetOf,
 } from "../release-binary.mjs";
@@ -335,7 +338,73 @@ describe("packageBinary", () => {
   });
 });
 
+describe("install scripts", () => {
+  let outDir;
+
+  beforeEach(() => {
+    outDir = mkdtempSync(join(tmpdir(), "bcct-install-scripts-"));
+  });
+
+  afterEach(() => {
+    rmSync(outDir, { recursive: true, force: true });
+  });
+
+  it("are install.sh and install.ps1, after the 6 binaries in the assets that checksums.txt lists", () => {
+    expect(INSTALL_SCRIPTS).toEqual(["install.sh", "install.ps1"]);
+    expect(CHECKED_ASSETS).toEqual([
+      ...TARGETS.map(({ asset }) => asset),
+      "install.sh",
+      "install.ps1",
+    ]);
+  });
+
+  it("copies each script of install/ under its asset name and writes its sha256 next to it", () => {
+    const packaged = packageInstallScripts({ root: ROOT, outDir });
+
+    for (const asset of ["install.sh", "install.ps1"]) {
+      const source = readFileSync(join(ROOT, "install", asset));
+      const sha256 = createHash("sha256").update(source).digest("hex");
+
+      expect(readFileSync(join(outDir, asset))).toEqual(source);
+      expect(readFileSync(join(outDir, `${asset}.sha256`), "utf8")).toBe(
+        `${sha256}  ${asset}\n`,
+      );
+      expect(packaged).toContainEqual({ asset, sha256 });
+    }
+    expect(packaged).toHaveLength(2);
+  });
+});
+
 describe("run", () => {
+  it("packages the install scripts and prints each one with its sha256", () => {
+    const out = [];
+
+    const code = run(["install-scripts", "dist"], {
+      root,
+      packageBinary: () => {
+        throw new Error("no binary is built for the install scripts");
+      },
+      packageInstallScripts: ({ outDir }) => {
+        expect(outDir).toBe(join(root, "dist"));
+
+        return [
+          { asset: "install.sh", sha256: "abc" },
+          { asset: "install.ps1", sha256: "def" },
+        ];
+      },
+      out: (line) => out.push(line),
+      err: () => {},
+    });
+
+    expect({ code, out }).toEqual({
+      code: 0,
+      out: [
+        "✓ install.sh packaged (sha256 abc)",
+        "✓ install.ps1 packaged (sha256 def)",
+      ],
+    });
+  });
+
   it("prints the asset and its sha256", () => {
     const out = [];
     const err = [];
@@ -393,7 +462,7 @@ describe("run", () => {
         }),
       ).toBe(2);
       expect(err).toEqual([
-        "usage: npm run release:binary -- <target> <output folder>",
+        "usage: npm run release:binary -- <target | install-scripts> <output folder>",
       ]);
     },
   );

@@ -347,7 +347,7 @@ describe("release.yml publishes the version pull request that was merged", () =>
   });
 
   describe("build", () => {
-    it("builds and attests the 6 binaries at the merge commit through build-binaries.yml", () => {
+    it("builds and attests the 6 binaries and the install scripts at the merge commit", () => {
       expect(build.uses).toBe(`${LOCAL_WORKFLOW}build-binaries.yml`);
       expect(build.with).toEqual({
         attest: true,
@@ -387,7 +387,7 @@ describe("release.yml publishes the version pull request that was merged", () =>
       });
     });
 
-    it("gathers the binaries and their sha256 of every target into one folder", () => {
+    it("gathers the binaries, the install scripts and their sha256 into one folder", () => {
       expect(stepUsing(publish, "actions/download-artifact").with).toEqual({
         pattern: "bcct-*",
         "merge-multiple": true,

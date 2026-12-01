@@ -262,7 +262,7 @@ jobs:
     if: ${{ !cancelled() && needs.latest.result == 'success' }}
     permissions:
       contents: read
-      attestations: read # gh attestation verify and gh release verify-asset read the attestations of the binaries
+      attestations: read # gh attestation verify and gh release verify-asset read the attestations of the binaries and install scripts
     uses: $/.github/workflows/verify-release.yml
     with:
       pr_number: ${{ needs.plan.outputs.number }}

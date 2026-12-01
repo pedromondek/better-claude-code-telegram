@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      attestations: read # gh attestation verify and gh release verify-asset read the attestations of the binaries
+      attestations: read # gh attestation verify and gh release verify-asset read the attestations of the binaries and install scripts
     outputs:
       commit: ${{ steps.verify.outputs.commit }}
     steps:

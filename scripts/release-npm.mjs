@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-import { COMMAND, PACKAGE } from "../npm/shim/shim.constants.mjs";
+import { COMMAND, NODE_ENGINE, PACKAGE } from "../npm/shim/shim.constants.mjs";
 import { expectedHash } from "../npm/shim/shim.mjs";
 import { TARGETS } from "./release-binary.mjs";
 import { CHECKSUMS_FILE } from "./release-order.mjs";
@@ -18,8 +18,8 @@ import { binaryFileName } from "./release.constants.mjs";
 import { checkVersions, readVersions } from "./version.mjs";
 
 const USAGE = "usage: npm run release:npm -- <assets folder> <output folder>";
-const SHIM_BIN = `bin/${COMMAND}.mjs`;
-const SHIM_SOURCES = [
+export const SHIM_BIN = `bin/${COMMAND}.mjs`;
+export const SHIM_SOURCES = [
   ["shim.mjs", "npm/shim/shim.mjs"],
   ["shim.constants.mjs", "npm/shim/shim.constants.mjs"],
   [SHIM_BIN, `npm/shim/${SHIM_BIN}`],
@@ -122,7 +122,7 @@ export function buildPackages({ root, assetsDir, outDir }) {
     version,
     ...meta,
     type: "module",
-    engines: rootManifest.engines,
+    engines: { node: NODE_ENGINE },
     bin: { [COMMAND]: SHIM_BIN },
     files: ["bin/", "shim.mjs", "shim.constants.mjs", "checksums.txt"],
     optionalDependencies: Object.fromEntries(
