@@ -8,33 +8,33 @@ Toda funcionalidade que as versões lançaram, como as notas a descrevem. O rele
 
   Não precisa voltar ao computador para destravar uma sessão.
 
-  [▶ Demonstração](https://github.com/user-attachments/assets/442d10cb-1232-48e8-afd5-456e80c2bbec)
+  [▶ Demonstração](https://github.com/user-attachments/assets/5a7ec6d6-8c50-4ff5-92d0-664f07e7508a)
 
 - ✨ **Saiba quando o Claude está esperando.** Se o Claude espera você por alguns minutos, o Telegram avisa, com a **última mensagem** dele.
 
   Quando ele para no **limite de uso** ou num erro da API, um cartão diz por quê e quando ele volta.
 
-  [▶ Demonstração](https://github.com/user-attachments/assets/3c17844e-b294-4641-9b75-f3be59fcf3c6)
+  [▶ Demonstração](https://github.com/user-attachments/assets/39aa371d-6078-491c-929f-b892de609fed)
 
 - ✨ **Todas as sessões, um bot.** Rode **várias sessões do Claude Code** e fale com todas por um bot só.
 
   Cada mensagem leva o **nome da sessão**, então você sempre sabe quem está perguntando.
 
-  [▶ Demonstração](https://github.com/user-attachments/assets/f725460d-430e-4d29-8244-3e7a7f9becc0)
+  [▶ Demonstração](https://github.com/user-attachments/assets/5a7c5aa6-06ac-4ff8-9bcb-9855ae1ad605)
 
 - ✨ **Tabelas legíveis.** Quando o Claude responde com uma tabela, ela chega no Telegram em **colunas alinhadas**, e não num monte de barras.
 
   Mensagem longa continua nas seguintes, com negrito e código preservados.
 
-  [▶ Demonstração](https://github.com/user-attachments/assets/83e335e0-1e7e-4d5e-8d65-2d0c6a4d242c)
+  [▶ Demonstração](https://github.com/user-attachments/assets/5a9e79ce-7a40-4094-88d8-8ce64b9e3ec9)
 
 - ✨ **Veja a ideia antes de construir.** Com as ilustrações ligadas, o Claude mostra a **ideia visual** num quadro, o hoje ao lado de cada proposta, e pergunta qual construir.
 
-  [▶ Demonstração](https://github.com/user-attachments/assets/3f255fbf-af1a-42bd-9648-3418268acd8a)
+  [▶ Demonstração](https://github.com/user-attachments/assets/c3b2413a-6336-4ec0-811a-58d380221746)
 
 - ✨ **Permita ou negue pelo celular.** Os pedidos de permissão chegam com os botões **See more**, **Allow** e **Deny**, segurados enquanto você está ativo no terminal.
 
-  [▶ Demonstração](https://github.com/user-attachments/assets/7a21427e-378b-4c07-9183-b585b0dce7f8)
+  [▶ Demonstração](https://github.com/user-attachments/assets/11c3b732-b656-4aca-9b1b-fc50dfd6395d)
 
 - ✨ **Mensagens na hora que você quer.** Escolha um **atraso**, um só ou um por tipo, e um **horário de silêncio** que segura as mensagens; o `bcct release` manda na hora o que está segurado.
 
@@ -48,15 +48,15 @@ Toda funcionalidade que as versões lançaram, como as notas a descrevem. O rele
 
   Nada vai para um serviço de transcrição.
 
-  [▶ Demonstração](https://github.com/user-attachments/assets/05bd103d-83de-418f-950c-e2c7ca763f1f)
+  [▶ Demonstração](https://github.com/user-attachments/assets/7db93347-1fcc-4f46-8ba1-0492ae663c19)
 
 ## 🧰 Setup, saúde e atualização
 
-- ✨ **Configure com um comando.** O `npx @pedromondek/better-claude-code-telegram` guia você pelo idioma, o token do bot e o pareamento.
+- ✨ **Configure com um comando.** O `npx @pedromondek/better-claude-code-telegram@beta` guia você pelo idioma, o token do bot e o pareamento.
 
   No fim, ele confere tudo, e cada etapa roda de novo sozinha (`bcct setup delay`) ou pelos comandos `/bcct:`.
 
-  [▶ Demonstração](https://github.com/user-attachments/assets/a39fe9f0-8622-4136-bbb2-00b6b5aa108d)
+  [▶ Demonstração](https://github.com/user-attachments/assets/3ae10c55-24f1-43c1-b1f7-3a34b005b43c)
 
 - ✨ **Telegram só quando você pede.** O `claude --telegram` abre a sessão com o Telegram, e o `claude` comum segue como antes; o `/resume` troca de conversa sem desligar.
 
@@ -66,8 +66,12 @@ Toda funcionalidade que as versões lançaram, como as notas a descrevem. O rele
 
 - ✨ **Linux, macOS e Windows.** Linux e macOS em x64 e arm64, e Windows nativo com suporte básico.
 
+- ✨ **Atualize sem o bcct no PATH.** O `npx @pedromondek/better-claude-code-telegram@beta update` atualiza os plugins e o binário, como o `bcct update`.
+
+- ✨ **Guias e a lista de funcionalidades.** O README e os guias explicam **setup, atualização, como o bcct funciona e o Windows**, e a página de Funcionalidades lista **todas as funcionalidades**, com a demonstração quando ela existe.
+
 ## 📊 Status line
 
 - ✨ **O Telegram na sua status line.** Um indicador opcional mostra se o Telegram está **conectado, conectando ou fora**.
 
-  [▶ Demonstração](https://github.com/user-attachments/assets/d78c548f-73f3-4c88-834d-ea7e06ca1322)
+  [▶ Demonstração](https://github.com/user-attachments/assets/f3b6a992-3425-469c-a48a-c0435dc2a57d)

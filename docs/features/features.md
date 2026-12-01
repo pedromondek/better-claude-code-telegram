@@ -8,33 +8,33 @@ Every feature the releases shipped, as their notes describe it. The release writ
 
   No more walking back to the computer to unblock a session.
 
-  [▶ Demo](https://github.com/user-attachments/assets/442d10cb-1232-48e8-afd5-456e80c2bbec)
+  [▶ Demo](https://github.com/user-attachments/assets/5a7ec6d6-8c50-4ff5-92d0-664f07e7508a)
 
 - ✨ **Know when Claude is waiting.** If Claude waits for you for a few minutes, Telegram tells you, with its **last message**.
 
   When it stops on the **usage limit** or an API error, a card says why and when it comes back.
 
-  [▶ Demo](https://github.com/user-attachments/assets/3c17844e-b294-4641-9b75-f3be59fcf3c6)
+  [▶ Demo](https://github.com/user-attachments/assets/39aa371d-6078-491c-929f-b892de609fed)
 
 - ✨ **Every session, one bot.** Run **several Claude Code sessions** and talk to all of them through one bot.
 
   Each message carries the **name of its session**, so you always know who is asking.
 
-  [▶ Demo](https://github.com/user-attachments/assets/f725460d-430e-4d29-8244-3e7a7f9becc0)
+  [▶ Demo](https://github.com/user-attachments/assets/5a7c5aa6-06ac-4ff8-9bcb-9855ae1ad605)
 
 - ✨ **Tables that read.** When Claude answers with a table, it arrives on Telegram as **aligned columns**, not a wall of pipes.
 
   Long messages go on in the next ones, with bold and code kept.
 
-  [▶ Demo](https://github.com/user-attachments/assets/83e335e0-1e7e-4d5e-8d65-2d0c6a4d242c)
+  [▶ Demo](https://github.com/user-attachments/assets/5a9e79ce-7a40-4094-88d8-8ce64b9e3ec9)
 
 - ✨ **See the idea before it is built.** With illustrations on, Claude shows a **visual idea** as a board, today next to each proposal, and asks which one to build.
 
-  [▶ Demo](https://github.com/user-attachments/assets/3f255fbf-af1a-42bd-9648-3418268acd8a)
+  [▶ Demo](https://github.com/user-attachments/assets/c3b2413a-6336-4ec0-811a-58d380221746)
 
 - ✨ **Allow or deny from your phone.** Permission requests arrive with **See more**, **Allow** and **Deny** buttons, held back while you are active in the terminal.
 
-  [▶ Demo](https://github.com/user-attachments/assets/7a21427e-378b-4c07-9183-b585b0dce7f8)
+  [▶ Demo](https://github.com/user-attachments/assets/11c3b732-b656-4aca-9b1b-fc50dfd6395d)
 
 - ✨ **Messages when you want them.** Choose a **delay**, one for all or one per kind, and **quiet hours** that hold the messages; `bcct release` sends what is held right away.
 
@@ -48,15 +48,15 @@ Every feature the releases shipped, as their notes describe it. The release writ
 
   Nothing goes to a transcription service.
 
-  [▶ Demo](https://github.com/user-attachments/assets/05bd103d-83de-418f-950c-e2c7ca763f1f)
+  [▶ Demo](https://github.com/user-attachments/assets/7db93347-1fcc-4f46-8ba1-0492ae663c19)
 
 ## 🧰 Setup, health and update
 
-- ✨ **Set up in one command.** `npx @pedromondek/better-claude-code-telegram` walks you through the language, the bot token and the pairing.
+- ✨ **Set up in one command.** `npx @pedromondek/better-claude-code-telegram@beta` walks you through the language, the bot token and the pairing.
 
   It checks everything at the end, and each step runs again on its own (`bcct setup delay`) or from the `/bcct:` commands.
 
-  [▶ Demo](https://github.com/user-attachments/assets/a39fe9f0-8622-4136-bbb2-00b6b5aa108d)
+  [▶ Demo](https://github.com/user-attachments/assets/3ae10c55-24f1-43c1-b1f7-3a34b005b43c)
 
 - ✨ **Telegram only when you ask.** `claude --telegram` opens the session with Telegram, and plain `claude` keeps working as before; `/resume` switches conversations without turning it off.
 
@@ -66,8 +66,12 @@ Every feature the releases shipped, as their notes describe it. The release writ
 
 - ✨ **Linux, macOS and Windows.** Linux and macOS on x64 and arm64, and native Windows with basic support.
 
+- ✨ **Update without bcct on the PATH.** `npx @pedromondek/better-claude-code-telegram@beta update` updates the plugins and the binary, like `bcct update`.
+
+- ✨ **Guides and the feature list.** The README and the guides explain **setup, update, how bcct works and Windows**, and the Features page lists **every feature**, with its demo when it has one.
+
 ## 📊 Status line
 
 - ✨ **Telegram, right in your status line.** An optional indicator shows whether Telegram is **connected, connecting or down**.
 
-  [▶ Demo](https://github.com/user-attachments/assets/d78c548f-73f3-4c88-834d-ea7e06ca1322)
+  [▶ Demo](https://github.com/user-attachments/assets/f3b6a992-3425-469c-a48a-c0435dc2a57d)
