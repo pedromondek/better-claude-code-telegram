@@ -163,8 +163,9 @@ describe("stage", () => {
 });
 
 describe("latest", () => {
-  const NPM = { version: "11.21.3" };
   const ALL = [...PLATFORM_PACKAGES, PACKAGE];
+  const servedAt = (version) => ALL.map((name) => `${name}@${version}`);
+  const NPM = { version: "11.21.3", published: servedAt("0.2.0-beta.1") };
   const added = (calls) =>
     calls
       .filter(([name]) => name === "distTagAdd")
@@ -262,10 +263,44 @@ describe("latest", () => {
 
   it("accepts the oldest npm that moves dist-tags", () => {
     const { code } = runWith(["latest"], {
-      npm: { version: MIN_DIST_TAG_NPM },
+      npm: { ...NPM, version: MIN_DIST_TAG_NPM },
     });
 
     expect(code).toBe(0);
+  });
+
+  it("moves no latest and names the packages npm does not serve yet, while they wait for approval", () => {
+    const { code, err, calls } = runWith(["latest"], {
+      npm: { ...NPM, published: servedAt("0.2.0-beta.1").slice(2) },
+    });
+
+    expect(code).toBe(1);
+    expect(added(calls)).toEqual([]);
+    expect(err).toEqual([
+      `✗ npm does not serve 0.2.0-beta.1 of ${PLATFORM_PACKAGES[0]}, ${PLATFORM_PACKAGES[1]} yet: approve the staged packages on npmjs.com (Staged Packages tab) and re-run the failed jobs of the release`,
+    ]);
+  });
+
+  it("checks every package before moving any latest, the main one too", () => {
+    const { code, calls } = runWith(["latest"], {
+      npm: { ...NPM, published: servedAt("0.2.0-beta.1").slice(0, 6) },
+    });
+
+    expect(code).toBe(1);
+    expect(
+      calls.filter(([name]) => name === "published").map(([, spec]) => spec),
+    ).toEqual(servedAt("0.2.0-beta.1"));
+    expect(added(calls)).toEqual([]);
+  });
+
+  it("skips the npm check once a stable version keeps latest", () => {
+    const { code, calls } = runWith(["latest"], {
+      env: { VERSION: "0.3.0-alpha.1" },
+      npm: { version: "11.21.3", versions: ["0.2.0"] },
+    });
+
+    expect(code).toBe(0);
+    expect(calls.some(([name]) => name === "published")).toBe(false);
   });
 
   it("refuses a version that is not a release version", () => {
