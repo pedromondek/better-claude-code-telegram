@@ -52,7 +52,7 @@ Toda funcionalidade que as versões lançaram, como as notas a descrevem. O rele
 
 ## 🧰 Setup, saúde e atualização
 
-- ✨ **Configure com um comando.** O `npx @pedromondek/better-claude-code-telegram@beta` guia você pelo idioma, o token do bot e o pareamento.
+- ✨ **Configure com um comando.** O `npx @pedromondek/better-claude-code-telegram` guia você pelo idioma, o token do bot e o pareamento.
 
   No fim, ele confere tudo, e cada etapa roda de novo sozinha (`bcct setup delay`) ou pelos comandos `/bcct:`.
 
@@ -66,9 +66,13 @@ Toda funcionalidade que as versões lançaram, como as notas a descrevem. O rele
 
 - ✨ **Linux, macOS e Windows.** Linux e macOS em x64 e arm64, e Windows nativo com suporte básico.
 
-- ✨ **Atualize sem o bcct no PATH.** O `npx @pedromondek/better-claude-code-telegram@beta update` atualiza os plugins e o binário, como o `bcct update`.
+- ✨ **Atualize sem o bcct no PATH.** O `npx @pedromondek/better-claude-code-telegram update` atualiza os plugins e o binário, como o `bcct update`.
 
 - ✨ **Guias e a lista de funcionalidades.** O README e os guias explicam **setup, atualização, como o bcct funciona e o Windows**, e a página de Funcionalidades lista **todas as funcionalidades**, com a demonstração quando ela existe.
+
+- ✨ **Instale sem Node.** Um **comando de uma linha** baixa o binário da sua plataforma, confere com o `checksums.txt` do Release e roda o setup: `curl … | sh` no Linux, no macOS e no WSL, e um do PowerShell no Windows.
+
+  O alerta de instalação de cada Release mostra o comando daquela versão, e o README o lista com o download manual.
 
 ## 📊 Status line
 

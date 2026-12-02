@@ -52,7 +52,7 @@ Every feature the releases shipped, as their notes describe it. The release writ
 
 ## 🧰 Setup, health and update
 
-- ✨ **Set up in one command.** `npx @pedromondek/better-claude-code-telegram@beta` walks you through the language, the bot token and the pairing.
+- ✨ **Set up in one command.** `npx @pedromondek/better-claude-code-telegram` walks you through the language, the bot token and the pairing.
 
   It checks everything at the end, and each step runs again on its own (`bcct setup delay`) or from the `/bcct:` commands.
 
@@ -66,9 +66,13 @@ Every feature the releases shipped, as their notes describe it. The release writ
 
 - ✨ **Linux, macOS and Windows.** Linux and macOS on x64 and arm64, and native Windows with basic support.
 
-- ✨ **Update without bcct on the PATH.** `npx @pedromondek/better-claude-code-telegram@beta update` updates the plugins and the binary, like `bcct update`.
+- ✨ **Update without bcct on the PATH.** `npx @pedromondek/better-claude-code-telegram update` updates the plugins and the binary, like `bcct update`.
 
 - ✨ **Guides and the feature list.** The README and the guides explain **setup, update, how bcct works and Windows**, and the Features page lists **every feature**, with its demo when it has one.
+
+- ✨ **Install without Node.** A **one-line command** downloads the binary of your platform, checks it against the `checksums.txt` of its Release and runs the setup: `curl … | sh` on Linux, macOS and WSL, and a PowerShell one on Windows.
+
+  The install alert of each Release shows the command of that version, and the README lists it with the manual download.
 
 ## 📊 Status line
 
