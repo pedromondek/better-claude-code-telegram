@@ -13772,7 +13772,7 @@
       "written": ["app/asks/s1-1700000000123.json"]
     },
     {
-      "name": "transcript: only the last four mebibytes are read",
+      "name": "transcript: the window grows to the start of a long turn",
       "mode": "permission",
       "stdin": "{\"session_id\":\"s1\",\"cwd\":\"/home/dev/my-project\",\"tool_input\":{\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]},\"transcript_path\":\"{root}/t/session.jsonl\"}",
       "env": {
@@ -13781,61 +13781,62 @@
       },
       "files": {
         "t/session.jsonl": {
-          "head": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"early text beyond the tail\"}]}}\n",
+          "head": "{\"type\":\"user\"}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"early text before a long output\"}]}}\n",
           "pad": 5242880,
           "content": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"late text\"}]}}\n"
         },
         "state/bot.pid": "4242"
       },
       "threw": false,
-      "returned": "{\"id\":\"s1-1700000000123\",\"sessionId\":\"s1\",\"createdAt\":1700000000123,\"dueAt\":1700000240123,\"instance\":\"my-project#s1\",\"context\":\"late text\",\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]}",
+      "returned": "{\"id\":\"s1-1700000000123\",\"sessionId\":\"s1\",\"createdAt\":1700000000123,\"dueAt\":1700000240123,\"instance\":\"my-project#s1\",\"context\":\"early text before a long output\\n\\nlate text\",\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]}",
       "after": {
         "app/": { "mode": "700" },
         "app/asks/": { "mode": "700" },
         "app/asks/s1-1700000000123.json": {
-          "content": "{\"id\":\"s1-1700000000123\",\"sessionId\":\"s1\",\"createdAt\":1700000000123,\"dueAt\":1700000240123,\"instance\":\"my-project#s1\",\"context\":\"late text\",\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]}",
+          "content": "{\"id\":\"s1-1700000000123\",\"sessionId\":\"s1\",\"createdAt\":1700000000123,\"dueAt\":1700000240123,\"instance\":\"my-project#s1\",\"context\":\"early text before a long output\\n\\nlate text\",\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]}",
           "mode": "600"
         },
         "state/": { "mode": "750" },
         "state/bot.pid": { "content": "4242", "mode": "600" },
         "t/": { "mode": "750" }
       },
-      "written": ["app/asks/s1-1700000000123.json"]
+      "written": []
     },
     {
-      "name": "transcript: multibyte padding cuts a character at the tail start",
+      "name": "transcript: multibyte padding cuts a character at the window start",
       "mode": "permission",
       "stdin": "{\"session_id\":\"s1\",\"cwd\":\"/home/dev/my-project\",\"tool_input\":{\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]},\"transcript_path\":\"{root}/t/session.jsonl\"}",
       "env": {
         "TELEGRAM_STATE_DIR": "{root}/state",
-        "BETTER_CC_TELEGRAM_DIR": "{root}/app"
+        "BETTER_CC_TELEGRAM_DIR": "{root}/app",
+        "BETTER_CC_TELEGRAM": "1"
       },
       "files": {
         "t/session.jsonl": {
           "head": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"early\"}]}}\n",
           "pad": 5242880,
           "padUnit": "é",
-          "content": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"late\"}]}}\n"
+          "content": "{\"type\":\"user\"}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"late text\"}]}}\n"
         },
         "state/bot.pid": "4242"
       },
       "threw": false,
-      "returned": "{\"id\":\"s1-1700000000123\",\"sessionId\":\"s1\",\"createdAt\":1700000000123,\"dueAt\":1700000240123,\"instance\":\"my-project#s1\",\"context\":\"late\",\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]}",
+      "returned": "{\"id\":\"s1-1700000000123\",\"sessionId\":\"s1\",\"createdAt\":1700000000123,\"dueAt\":1700000240123,\"instance\":null,\"context\":\"late text\",\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]}",
       "after": {
         "app/": { "mode": "700" },
         "app/asks/": { "mode": "700" },
         "app/asks/s1-1700000000123.json": {
-          "content": "{\"id\":\"s1-1700000000123\",\"sessionId\":\"s1\",\"createdAt\":1700000000123,\"dueAt\":1700000240123,\"instance\":\"my-project#s1\",\"context\":\"late\",\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]}",
+          "content": "{\"id\":\"s1-1700000000123\",\"sessionId\":\"s1\",\"createdAt\":1700000000123,\"dueAt\":1700000240123,\"instance\":null,\"context\":\"late text\",\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]}",
           "mode": "600"
         },
         "state/": { "mode": "750" },
         "state/bot.pid": { "content": "4242", "mode": "600" },
         "t/": { "mode": "750" }
       },
-      "written": ["app/asks/s1-1700000000123.json"]
+      "written": []
     },
     {
-      "name": "transcript: padding exactly at the tail size",
+      "name": "transcript: a title just outside the first window is read from the file start",
       "mode": "permission",
       "stdin": "{\"session_id\":\"s1\",\"cwd\":\"/home/dev/my-project\",\"tool_input\":{\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]},\"transcript_path\":\"{root}/t/session.jsonl\"}",
       "env": {
@@ -13844,19 +13845,19 @@
       },
       "files": {
         "t/session.jsonl": {
-          "head": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"early\"}]}}\n",
-          "pad": 4194264,
-          "content": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"late\"}]}}\n"
+          "head": "{\"type\":\"custom-title\",\"customTitle\":\"Release\"}\n",
+          "pad": 262052,
+          "content": "{\"type\":\"user\"}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"late\"}]}}\n"
         },
         "state/bot.pid": "4242"
       },
       "threw": false,
-      "returned": "{\"id\":\"s1-1700000000123\",\"sessionId\":\"s1\",\"createdAt\":1700000000123,\"dueAt\":1700000240123,\"instance\":\"my-project#s1\",\"context\":\"late\",\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]}",
+      "returned": "{\"id\":\"s1-1700000000123\",\"sessionId\":\"s1\",\"createdAt\":1700000000123,\"dueAt\":1700000240123,\"instance\":\"Release\",\"context\":\"late\",\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]}",
       "after": {
         "app/": { "mode": "700" },
         "app/asks/": { "mode": "700" },
         "app/asks/s1-1700000000123.json": {
-          "content": "{\"id\":\"s1-1700000000123\",\"sessionId\":\"s1\",\"createdAt\":1700000000123,\"dueAt\":1700000240123,\"instance\":\"my-project#s1\",\"context\":\"late\",\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]}",
+          "content": "{\"id\":\"s1-1700000000123\",\"sessionId\":\"s1\",\"createdAt\":1700000000123,\"dueAt\":1700000240123,\"instance\":\"Release\",\"context\":\"late\",\"questions\":[{\"question\":\"Which database?\",\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"label\":\"Postgres\",\"description\":\"Relational\"},{\"label\":\"Redis\",\"preview\":\"cache\"}]}]}",
           "mode": "600"
         },
         "state/": { "mode": "750" },

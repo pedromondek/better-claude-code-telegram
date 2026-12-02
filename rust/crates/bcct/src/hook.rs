@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -24,7 +24,11 @@ use crate::stop_failure::{
 
 pub const ANSWER_POLL: Duration = Duration::from_millis(1000);
 
-const TRANSCRIPT_TAIL_BYTES: usize = 4_194_304;
+const TRANSCRIPT_WINDOW: Window = Window {
+    first: 262_144,
+    max: 67_108_864,
+};
+const WINDOW_GROWTH: u64 = 4;
 const LAST_PROMPT_FILE: &str = "last-prompt";
 const DEFAULT_SESSION: &str = "session";
 const JSON_SUFFIX: &str = ".json";
@@ -223,16 +227,65 @@ pub fn process_alive(pid: f64) -> bool {
     }
 }
 
-fn read_transcript(input: &Value) -> String {
-    let Some(Value::String(path)) = input.get("transcript_path") else {
-        return String::new();
-    };
-    let Ok(bytes) = fs::read(path) else {
-        return String::new();
-    };
-    let start = bytes.len().saturating_sub(TRANSCRIPT_TAIL_BYTES);
+#[derive(Debug, Clone, Copy)]
+struct Window {
+    first: u64,
+    max: u64,
+}
 
-    String::from_utf8_lossy(bytes.get(start..).unwrap_or_default()).into_owned()
+fn transcript_entries(input: &Value, complete: &dyn Fn(&[Value]) -> bool) -> Vec<Value> {
+    let Some(Value::String(path)) = input.get("transcript_path") else {
+        return Vec::new();
+    };
+
+    fs::File::open(path)
+        .and_then(|mut file| read_tail_until(&mut file, TRANSCRIPT_WINDOW, complete))
+        .unwrap_or_default()
+}
+
+fn read_tail_until(
+    source: &mut (impl Read + Seek),
+    window: Window,
+    complete: &dyn Fn(&[Value]) -> bool,
+) -> io::Result<Vec<Value>> {
+    let length = source.seek(SeekFrom::End(0))?;
+    let mut size = window.first;
+
+    loop {
+        let start = length.saturating_sub(size);
+        let from = start.saturating_sub(1);
+        source.seek(SeekFrom::Start(from))?;
+        let mut bytes = Vec::with_capacity(usize::try_from(length - from).unwrap_or_default());
+        source
+            .by_ref()
+            .take(length - from)
+            .read_to_end(&mut bytes)?;
+        let whole_lines = if start == 0 {
+            bytes.as_slice()
+        } else {
+            bytes
+                .splitn(2, |byte| *byte == b'\n')
+                .nth(1)
+                .unwrap_or_default()
+        };
+        let entries = parse_entries(&String::from_utf8_lossy(whole_lines));
+
+        if start == 0 || size >= window.max || complete(&entries) {
+            return Ok(entries);
+        }
+
+        size = size.saturating_mul(WINDOW_GROWTH).min(window.max);
+    }
+}
+
+fn holds_the_turn_start(entries: &[Value]) -> bool {
+    entries
+        .iter()
+        .any(|entry| entry_type(entry) == Some("user"))
+}
+
+fn holds_the_name(entries: &[Value], telegram_instance: bool) -> bool {
+    telegram_instance || session_name(entries).is_some()
 }
 
 fn parse_entries(text: &str) -> Vec<Value> {
@@ -457,7 +510,9 @@ fn permission(
     now: u64,
     session: Option<&str>,
 ) -> Result<Option<Ask>, Abort> {
-    let entries = parse_entries(&read_transcript(input));
+    let entries = transcript_entries(input, &|entries| {
+        holds_the_turn_start(entries) && holds_the_name(entries, ctx.telegram_instance)
+    });
     let context = context_from(&entries)?;
     let instance = instance_from(input, ctx.telegram_instance, &entries)?;
     let Some(ask) = build_ask(input, ctx, now, session, context, instance)? else {
@@ -483,7 +538,9 @@ fn stop(
 ) -> Result<(), Abort> {
     clear_after_success(&ctx.app_dir.join(PINGS_FOLDER), key)?;
 
-    let entries = parse_entries(&read_transcript(input));
+    let entries = transcript_entries(input, &|entries| {
+        holds_the_name(entries, ctx.telegram_instance)
+    });
     let instance = instance_from(input, ctx.telegram_instance, &entries)?;
     let Some(Value::String(message)) = input.get("last_assistant_message") else {
         return Ok(());
@@ -524,7 +581,9 @@ fn stop_failed(
     session: Option<&str>,
     key: &str,
 ) -> Result<(), Abort> {
-    let entries = parse_entries(&read_transcript(input));
+    let entries = transcript_entries(input, &|entries| {
+        holds_the_name(entries, ctx.telegram_instance)
+    });
     let instance = instance_from(input, ctx.telegram_instance, &entries)?;
 
     stop_failure::record(
@@ -1073,6 +1132,314 @@ mod tests {
         assert_eq!(
             context_before_tool(transcript),
             Ok(Some("cut \u{fffd}".to_owned()))
+        );
+    }
+
+    struct CountingReader<R> {
+        inner: R,
+        read: usize,
+    }
+
+    impl<R: Read> Read for CountingReader<R> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let count = self.inner.read(buf)?;
+            self.read += count;
+            Ok(count)
+        }
+    }
+
+    impl<R: Seek> Seek for CountingReader<R> {
+        fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+            self.inner.seek(position)
+        }
+    }
+
+    fn counting(bytes: &[u8]) -> CountingReader<io::Cursor<Vec<u8>>> {
+        CountingReader {
+            inner: io::Cursor::new(bytes.to_vec()),
+            read: 0,
+        }
+    }
+
+    #[test]
+    fn stops_reading_at_the_largest_transcript_window() {
+        let folder = tempfile::tempdir().unwrap();
+        let transcript = folder.path().join("session.jsonl");
+        fs::File::create(&transcript)
+            .unwrap()
+            .set_len(2 * TRANSCRIPT_WINDOW.max)
+            .unwrap();
+        let mut source = CountingReader {
+            inner: fs::File::open(&transcript).unwrap(),
+            read: 0,
+        };
+
+        read_tail_until(&mut source, TRANSCRIPT_WINDOW, &|_| false).unwrap();
+
+        assert_eq!(
+            source.read,
+            262_145 + 1_048_577 + 4_194_305 + 16_777_217 + 67_108_865
+        );
+    }
+
+    const SMALL_WINDOW: Window = Window { first: 8, max: 64 };
+
+    fn types(entries: &[Value]) -> Vec<&str> {
+        entries.iter().filter_map(entry_type).collect()
+    }
+
+    fn has_user(entries: &[Value]) -> bool {
+        types(entries).contains(&"user")
+    }
+
+    #[test]
+    fn reads_only_the_first_window_when_it_holds_what_the_hook_needs() {
+        let mut source = counting(b"{\"type\":\"user\"}\n{\"type\":\"a\"}\n");
+
+        let entries =
+            read_tail_until(&mut source, Window { first: 13, max: 64 }, &|_| true).unwrap();
+
+        assert_eq!(types(&entries), ["a"]);
+        assert_eq!(source.read, 14);
+    }
+
+    #[test]
+    fn drops_the_line_cut_inside_a_character_at_the_window_start() {
+        let mut source = counting("{\"t\":\"\u{e9}\"}\n{\"type\":\"a\"}\n".as_bytes());
+
+        let entries =
+            read_tail_until(&mut source, Window { first: 17, max: 64 }, &|_| true).unwrap();
+
+        assert_eq!(entries.len(), 1);
+        assert_eq!(types(&entries), ["a"]);
+    }
+
+    struct GrowingSource {
+        inner: io::Cursor<Vec<u8>>,
+        end: u64,
+    }
+
+    impl Read for GrowingSource {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.inner.read(buf)
+        }
+    }
+
+    impl Seek for GrowingSource {
+        fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+            if let SeekFrom::End(_) = position {
+                return Ok(self.end);
+            }
+
+            self.inner.seek(position)
+        }
+    }
+
+    #[test]
+    fn ignores_the_lines_appended_while_the_window_is_read() {
+        let mut source = GrowingSource {
+            inner: io::Cursor::new(
+                b"{\"type\":\"user\"}\n{\"type\":\"a\"}\n{\"type\":\"late\"}\n".to_vec(),
+            ),
+            end: 29,
+        };
+
+        let entries =
+            read_tail_until(&mut source, Window { first: 13, max: 64 }, &|_| true).unwrap();
+
+        assert_eq!(types(&entries), ["a"]);
+    }
+
+    #[test]
+    fn keeps_the_line_that_starts_at_the_window_start() {
+        let mut source = counting(b"{\"type\":\"a\"}\n{\"type\":\"b\"}\n");
+
+        let entries =
+            read_tail_until(&mut source, Window { first: 13, max: 64 }, &|_| true).unwrap();
+
+        assert_eq!(types(&entries), ["b"]);
+    }
+
+    #[test]
+    fn grows_the_window_until_it_holds_what_the_hook_needs() {
+        let text = format!(
+            "{{\"type\":\"user\"}}\n{}\n{{\"type\":\"a\"}}\n",
+            "x".repeat(20)
+        );
+        let mut source = counting(text.as_bytes());
+
+        let entries = read_tail_until(&mut source, SMALL_WINDOW, &has_user).unwrap();
+
+        assert_eq!(types(&entries), ["user", "a"]);
+        assert_eq!(source.read, 9 + 33 + text.len());
+    }
+
+    #[test]
+    fn stops_growing_at_the_largest_window() {
+        let text = format!(
+            "{{\"type\":\"user\"}}\n{}\n{{\"type\":\"a\"}}\n",
+            "x".repeat(100)
+        );
+        let mut source = counting(text.as_bytes());
+
+        let entries = read_tail_until(&mut source, SMALL_WINDOW, &has_user).unwrap();
+
+        assert_eq!(types(&entries), ["a"]);
+        assert_eq!(source.read, 9 + 33 + 65);
+    }
+
+    #[test]
+    fn stops_growing_at_the_start_of_a_short_source() {
+        let mut source = counting(b"{\"type\":\"a\"}\n");
+
+        let entries = read_tail_until(&mut source, SMALL_WINDOW, &has_user).unwrap();
+
+        assert_eq!(types(&entries), ["a"]);
+        assert_eq!(source.read, 9 + 13);
+    }
+
+    #[test]
+    fn reads_nothing_from_an_empty_source() {
+        let mut source = counting(b"");
+
+        assert_eq!(
+            read_tail_until(&mut source, SMALL_WINDOW, &has_user).unwrap(),
+            Vec::<Value>::new()
+        );
+        assert_eq!(source.read, 0);
+    }
+
+    #[test]
+    fn finds_the_turn_start_only_in_a_user_entry() {
+        assert!(holds_the_turn_start(&[json!({"type": "user"})]));
+        assert!(!holds_the_turn_start(&[json!({"type": "assistant"})]));
+    }
+
+    #[test]
+    fn needs_a_title_only_outside_the_telegram_instance() {
+        assert!(holds_the_name(&[], true));
+        assert!(!holds_the_name(&[json!({"type": "user"})], false));
+        assert!(holds_the_name(
+            &[json!({"type": "ai-title", "aiTitle": "Release"})],
+            false
+        ));
+    }
+
+    #[test]
+    fn reads_no_entry_when_the_transcript_is_missing() {
+        let folder = tempfile::tempdir().unwrap();
+        let missing = folder.path().join("missing.jsonl");
+
+        assert_eq!(
+            transcript_entries(
+                &json!({"transcript_path": missing.to_str().unwrap()}),
+                &has_user
+            ),
+            Vec::<Value>::new()
+        );
+    }
+
+    fn turn_input(folder: &Path, lines: &[&str], extra: &Value) -> Value {
+        let transcript = folder.join("session.jsonl");
+        fs::write(&transcript, format!("{}\n", lines.join("\n"))).unwrap();
+        let mut input = json!({
+            "transcript_path": transcript.to_str().unwrap(),
+            "session_id": "s1",
+            "cwd": "/work/project"
+        });
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+
+        input
+    }
+
+    fn long_output() -> String {
+        "x".repeat(usize::try_from(TRANSCRIPT_WINDOW.first).unwrap() + 1_048_576)
+    }
+
+    fn long_turn_input(folder: &Path, extra: &Value) -> Value {
+        turn_input(
+            folder,
+            &[
+                r#"{"type":"custom-title","customTitle":"Release"}"#,
+                r#"{"type":"user"}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"intro"}]}}"#,
+                &long_output(),
+                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Pick one"}]}}"#,
+            ],
+            extra,
+        )
+    }
+
+    fn written(folder: &Path, file: &str) -> Value {
+        serde_json::from_str(&fs::read_to_string(folder.join("app/pings").join(file)).unwrap())
+            .unwrap()
+    }
+
+    #[test]
+    fn keeps_the_title_and_the_context_of_a_question_after_a_long_turn() {
+        let folder = tempfile::tempdir().unwrap();
+        let ctx = context_in(folder.path(), &[("BETTER_CC_TELEGRAM", "0")]);
+        let input = long_turn_input(
+            folder.path(),
+            &json!({"tool_input": {"questions": [{"question": "Q?", "options": [{"label": "A"}]}]}}),
+        );
+
+        let ask = permission(&input, &ctx, 1, Some("s1")).unwrap().unwrap();
+
+        assert_eq!(ask.record["instance"], json!("Release"));
+        assert_eq!(ask.record["context"], json!("intro\n\nPick one"));
+    }
+
+    #[test]
+    fn reads_back_to_the_turn_start_when_the_title_is_at_the_tail() {
+        let folder = tempfile::tempdir().unwrap();
+        let ctx = context_in(folder.path(), &[("BETTER_CC_TELEGRAM", "0")]);
+        let input = turn_input(
+            folder.path(),
+            &[
+                r#"{"type":"user"}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"intro"}]}}"#,
+                &long_output(),
+                r#"{"type":"custom-title","customTitle":"Release"}"#,
+                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Pick one"}]}}"#,
+            ],
+            &json!({"tool_input": {"questions": [{"question": "Q?", "options": [{"label": "A"}]}]}}),
+        );
+
+        let ask = permission(&input, &ctx, 1, Some("s1")).unwrap().unwrap();
+
+        assert_eq!(ask.record["instance"], json!("Release"));
+        assert_eq!(ask.record["context"], json!("intro\n\nPick one"));
+    }
+
+    #[test]
+    fn names_the_waiting_notice_after_a_long_turn() {
+        let folder = tempfile::tempdir().unwrap();
+        let ctx = context_in(folder.path(), &[("BETTER_CC_TELEGRAM", "0")]);
+        let input = long_turn_input(folder.path(), &json!({"last_assistant_message": "done"}));
+
+        dispatch(Mode::Stop, &input, &ctx, 1).unwrap();
+
+        assert_eq!(
+            written(folder.path(), "s1.json")["instance"],
+            json!("Release")
+        );
+    }
+
+    #[test]
+    fn names_the_error_card_after_a_long_turn() {
+        let folder = tempfile::tempdir().unwrap();
+        let ctx = context_in(folder.path(), &[("BETTER_CC_TELEGRAM", "0")]);
+        let input = long_turn_input(folder.path(), &json!({"error": "invalid_request"}));
+
+        dispatch(Mode::StopFailure, &input, &ctx, 1).unwrap();
+
+        assert_eq!(
+            written(folder.path(), "s1.notice.json")["instance"],
+            json!("Release")
         );
     }
 
