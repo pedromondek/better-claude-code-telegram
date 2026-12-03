@@ -132,6 +132,13 @@ describe("zizmor.yml: the audits ignored on purpose", () => {
       },
       {
         file: "release.yml",
+        job: "unstable",
+        secret: "RELEASE_APP_PRIVATE_KEY",
+        environment: "release",
+        calls: null,
+      },
+      {
+        file: "release.yml",
         job: "announce",
         secret: "TELEGRAM_ANNOUNCE_TOKEN",
         environment: null,

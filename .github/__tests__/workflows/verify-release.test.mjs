@@ -97,8 +97,21 @@ describe("verify-release.yml checks the published Release and npm packages again
     expect(packageScripts["release:verify"]).toBe(
       "node scripts/release-verify.mjs",
     );
-    expect(verify.steps.at(-1)).toBe(step);
+    expect(verify.steps.at(-2)).toBe(step);
     expect(JSON.stringify(verify)).not.toMatch(/secrets\./u);
+  });
+
+  it("checks that unstable holds the version only on a dispatch, since in the release the move of unstable comes after the verify", () => {
+    const step = stepNamed(verify, "Unstable holds the version");
+
+    expect(step.if).toBe("inputs.pr != ''");
+    expect(step.env).toEqual({
+      GH_TOKEN: "${{ github.token }}",
+      GH_REPO: "${{ github.repository }}",
+      PR_NUMBER: "${{ steps.target.outputs.number }}",
+    });
+    expect(step.run).toBe("npm run --silent release:verify -- unstable");
+    expect(verify.steps.at(-1)).toBe(step);
   });
 
   it("runs on the Node of .nvmrc, whose npm audits the signatures", () => {

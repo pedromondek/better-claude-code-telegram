@@ -27,6 +27,7 @@ const {
   latest,
   verify,
   stable,
+  unstable,
   announce,
 } = definition.jobs;
 const packageScripts = JSON.parse(
@@ -66,7 +67,7 @@ describe("release.yml publishes the version pull request that was merged", () =>
     });
   });
 
-  it("has the plan, build, publish, npm, approval, latest, verify, stable and announce jobs, in this order of needs", () => {
+  it("has the plan, build, publish, npm, approval, latest, verify, stable, unstable and announce jobs, in this order of needs", () => {
     expect(Object.keys(definition.jobs)).toEqual([
       "plan",
       "build",
@@ -76,10 +77,12 @@ describe("release.yml publishes the version pull request that was merged", () =>
       "latest",
       "verify",
       "stable",
+      "unstable",
       "announce",
     ]);
     expect(announce.needs).toEqual(["plan", "verify"]);
     expect(stable.needs).toEqual(["plan", "verify"]);
+    expect(unstable.needs).toEqual(["plan", "verify"]);
     expect(build.needs).toEqual(["plan"]);
     expect(publish.needs).toEqual(["plan", "build"]);
     expect(npm.needs).toEqual(["plan", "publish"]);
@@ -88,7 +91,7 @@ describe("release.yml publishes the version pull request that was merged", () =>
     expect(verify.needs).toEqual(["plan", "latest"]);
   });
 
-  it("runs only the latest job and the verify on a dispatch with only_latest, which never builds, publishes or announces again", () => {
+  it("runs only the latest job, the verify and the move of unstable on a dispatch with only_latest, which never builds, publishes or announces again", () => {
     expect(build.if).toBe(
       "needs.plan.outputs.number != '' && inputs.only_latest != true",
     );
@@ -100,6 +103,9 @@ describe("release.yml publishes the version pull request that was merged", () =>
     );
     expect(stable.if).toBe(
       "needs.plan.outputs.prerelease == 'false' && inputs.only_latest != true",
+    );
+    expect(unstable.if).toBe(
+      "${{ !cancelled() && needs.verify.result == 'success' }}",
     );
     expect(announce.if).toBe("inputs.only_latest != true");
   });
@@ -235,6 +241,60 @@ describe("release.yml publishes the version pull request that was merged", () =>
       for (const item of stable.steps.filter((entry) => entry !== step)) {
         expect(JSON.stringify(item.env ?? {})).not.toContain("steps.app");
       }
+    });
+  });
+
+  describe("unstable", () => {
+    it("runs for every verified version, stable or pre-release, whose unstable users follow it", () => {
+      expect(unstable.if).not.toContain("prerelease");
+      expect(unstable.if).toContain("needs.verify.result == 'success'");
+    });
+
+    it("reads the release app key only in the release environment, with a read-only GITHUB_TOKEN", () => {
+      expect(unstable.environment).toBe("release");
+      expect(unstable.permissions).toEqual({ contents: "read" });
+      expect(
+        stepUsing(unstable, "actions/create-github-app-token").with,
+      ).toEqual({
+        "client-id": "${{ vars.RELEASE_APP_CLIENT_ID }}",
+        "private-key": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
+        "permission-contents": "write",
+      });
+    });
+
+    it("checks out the commit of the run, which carries the unstable command, with no ref", () => {
+      expect(stepUsing(unstable, "actions/checkout").with).toEqual({
+        "persist-credentials": false,
+      });
+    });
+
+    it("moves unstable forward to the commit the verify hands over, through release:publish, the only step with the app token", () => {
+      const step = stepNamed(unstable, "Unstable");
+
+      expect(step.env).toEqual({
+        GH_TOKEN: "${{ steps.app.outputs.token }}",
+        GH_REPO: "${{ github.repository }}",
+        VERSION: "${{ needs.plan.outputs.version }}",
+        COMMIT: "${{ needs.verify.outputs.commit }}",
+      });
+      expect(step.run).toBe("npm run --silent release:publish -- unstable");
+      for (const item of unstable.steps.filter((entry) => entry !== step)) {
+        expect(JSON.stringify(item.env ?? {})).not.toContain("steps.app");
+      }
+    });
+
+    it("then verifies with the GITHUB_TOKEN that unstable holds the record of the version pull request", () => {
+      const move = stepNamed(unstable, "Unstable");
+      const check = stepNamed(unstable, "Unstable holds the version");
+
+      expect(check.env).toEqual({
+        GH_TOKEN: "${{ github.token }}",
+        GH_REPO: "${{ github.repository }}",
+        PR_NUMBER: "${{ needs.plan.outputs.number }}",
+      });
+      expect(check.run).toBe("npm run --silent release:verify -- unstable");
+      expect(unstable.steps.indexOf(move)).toBe(unstable.steps.length - 2);
+      expect(unstable.steps.at(-1)).toBe(check);
     });
   });
 

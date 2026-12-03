@@ -10,9 +10,18 @@ import {
   INSTALL_PS1,
   INSTALL_SH,
   RUST_TARGET_DIR,
+  STABLE_BRANCH,
   TELEGRAM_API,
+  UNSTABLE_BRANCH,
   binaryFileName,
 } from "../release.constants.mjs";
+
+describe("release.constants › marketplace branches", () => {
+  it("names the branch of the stable versions and the one of every version", () => {
+    expect(STABLE_BRANCH).toBe("stable");
+    expect(UNSTABLE_BRANCH).toBe("unstable");
+  });
+});
 
 describe("release.constants › announce", () => {
   it("names the stable and the pre-release Telegram channels, one per language", () => {
