@@ -5,8 +5,13 @@ use serde_json::{Map, Value};
 use crate::files::read_json;
 use crate::js::{js_number, js_string, js_trim};
 use crate::locale::Locale;
+use crate::messages::{Messages, SwitchTexts};
 use crate::paths::CONFIG_FILE;
 
+pub const LANGUAGE_KEY: &str = "language";
+pub const DELAY_MINUTES_KEY: &str = "delayMinutes";
+pub const QUIET_HOURS_KEY: &str = "quietHours";
+pub const TRANSCRIPTION_KEY: &str = "transcription";
 pub const DEFAULT_DELAY_MINUTES: f64 = 4.0;
 pub const DEFAULT_REMINDER_MINUTES: f64 = 3.0;
 pub const DEFAULT_INBOX_RETENTION_DAYS: u64 = 7;
@@ -25,7 +30,7 @@ pub fn read_config(app_dir: &Path) -> Map<String, Value> {
 #[must_use]
 pub fn read_locale(config: &Map<String, Value>) -> Locale {
     config
-        .get("language")
+        .get(LANGUAGE_KEY)
         .and_then(Value::as_str)
         .and_then(Locale::parse)
         .unwrap_or_default()
@@ -45,7 +50,7 @@ pub fn delay_ms(config: &Map<String, Value>, env_delay: Option<&str>) -> f64 {
         return from_env;
     }
 
-    let raw = config.get("delayMinutes");
+    let raw = config.get(DELAY_MINUTES_KEY);
     let minutes = raw.map_or(f64::NAN, js_to_number);
     let right_away =
         raw.is_some_and(|value| value.as_f64() == Some(0.0) || value.as_str() == Some("0"));
@@ -167,6 +172,110 @@ pub fn read_visuals(config: &Map<String, Value>) -> Visuals {
             .unwrap_or(VisualMode::Off),
         review: config.get(VISUAL_REVIEW_KEY) != Some(&Value::Bool(false)),
     }
+}
+
+pub const UPDATE_MODE_KEY: &str = "updateMode";
+pub const AUTO_UPDATE_KEY: &str = "autoUpdate";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateMode {
+    Stable,
+    Unstable,
+}
+
+impl UpdateMode {
+    pub const ALL: [Self; 2] = [Self::Stable, Self::Unstable];
+
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Unstable => "unstable",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.key() == key)
+    }
+}
+
+#[must_use]
+pub fn read_update_mode(config: &Map<String, Value>) -> UpdateMode {
+    config
+        .get(UPDATE_MODE_KEY)
+        .and_then(Value::as_str)
+        .and_then(UpdateMode::parse)
+        .unwrap_or(UpdateMode::Stable)
+}
+
+#[must_use]
+pub fn read_auto_update(config: &Map<String, Value>) -> bool {
+    read_switch(config, Switch::AutoUpdate)
+}
+
+pub const NEW_OPTIONS_KEY: &str = "newOptions";
+pub const NEW_VERSION_NOTICE_KEY: &str = "newVersionNotice";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Switch {
+    AutoUpdate,
+    NewOptions,
+    NewVersionNotice,
+}
+
+impl Switch {
+    pub const ALL: [Self; 3] = [Self::AutoUpdate, Self::NewOptions, Self::NewVersionNotice];
+
+    #[must_use]
+    pub const fn step(self) -> &'static str {
+        match self {
+            Self::AutoUpdate => "auto-update",
+            Self::NewOptions => "new-options",
+            Self::NewVersionNotice => "new-version-notice",
+        }
+    }
+
+    #[must_use]
+    pub const fn hint(self, messages: &Messages) -> &'static str {
+        match self {
+            Self::AutoUpdate => messages.setting_hints.auto_update,
+            Self::NewOptions => messages.setting_hints.new_options,
+            Self::NewVersionNotice => messages.setting_hints.new_version_notice,
+        }
+    }
+
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::AutoUpdate => AUTO_UPDATE_KEY,
+            Self::NewOptions => NEW_OPTIONS_KEY,
+            Self::NewVersionNotice => NEW_VERSION_NOTICE_KEY,
+        }
+    }
+
+    #[must_use]
+    pub const fn texts(self, messages: &Messages) -> &SwitchTexts {
+        match self {
+            Self::AutoUpdate => &messages.auto_update,
+            Self::NewOptions => &messages.new_options,
+            Self::NewVersionNotice => &messages.new_version_notice,
+        }
+    }
+
+    #[must_use]
+    pub const fn title(self, messages: &Messages) -> &'static str {
+        match self {
+            Self::AutoUpdate => messages.step_titles.auto_update,
+            Self::NewOptions => messages.step_titles.new_options,
+            Self::NewVersionNotice => messages.step_titles.new_version_notice,
+        }
+    }
+}
+
+#[must_use]
+pub fn read_switch(config: &Map<String, Value>, switch: Switch) -> bool {
+    config.get(switch.key()) != Some(&Value::Bool(false))
 }
 
 #[must_use]
@@ -336,6 +445,100 @@ mod tests {
         for key in ["", "Prints", " video", "gif", "on"] {
             assert_eq!(VisualMode::parse(key), None, "{key:?}");
         }
+    }
+
+    #[test]
+    fn reads_the_update_mode_as_stable_unless_unstable_is_saved() {
+        let mode = |value: Value| read_update_mode(&config(json!({ "updateMode": value })));
+
+        assert_eq!(UpdateMode::ALL.map(UpdateMode::key), ["stable", "unstable"]);
+        assert_eq!(mode(json!("unstable")), UpdateMode::Unstable);
+        assert_eq!(mode(json!("stable")), UpdateMode::Stable);
+
+        for value in [json!("Unstable"), json!("beta"), json!(true), json!(null)] {
+            assert_eq!(mode(value.clone()), UpdateMode::Stable, "{value}");
+        }
+        assert_eq!(read_update_mode(&Map::new()), UpdateMode::Stable);
+    }
+
+    #[test]
+    fn parses_an_update_mode_only_by_its_key() {
+        for mode in UpdateMode::ALL {
+            assert_eq!(UpdateMode::parse(mode.key()), Some(mode));
+        }
+
+        for key in ["", "Stable", " unstable", "alpha"] {
+            assert_eq!(UpdateMode::parse(key), None, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn reads_the_auto_update_as_on_unless_false_is_saved() {
+        let auto = |value: Value| read_auto_update(&config(json!({ "autoUpdate": value })));
+
+        assert!(!auto(json!(false)));
+        assert!(auto(json!(true)));
+        assert!(auto(json!("false")));
+        assert!(auto(json!(0)));
+        assert!(read_auto_update(&Map::new()));
+    }
+
+    #[test]
+    fn reads_the_notices_of_new_options_and_versions_as_on_unless_false_is_saved() {
+        assert_eq!(NEW_OPTIONS_KEY, "newOptions");
+        assert_eq!(NEW_VERSION_NOTICE_KEY, "newVersionNotice");
+
+        for switch in [Switch::NewOptions, Switch::NewVersionNotice] {
+            let key = switch.key();
+            let read = |value: Value| read_switch(&config(json!({ key: value })), switch);
+
+            assert!(!read(json!(false)), "{key}");
+            assert!(read(json!(true)), "{key}");
+            assert!(read(json!("false")), "{key}");
+            assert!(read_switch(&Map::new(), switch), "{key}");
+            assert!(
+                read_switch(&config(json!({ AUTO_UPDATE_KEY: false })), switch),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn names_the_key_and_the_texts_of_each_switch() {
+        use crate::messages::{EN_US, PT_BR};
+
+        assert_eq!(Switch::AutoUpdate.key(), AUTO_UPDATE_KEY);
+        assert_eq!(
+            Switch::AutoUpdate.texts(&EN_US).question,
+            EN_US.auto_update.question
+        );
+        assert_eq!(
+            Switch::NewOptions.texts(&PT_BR).names,
+            ["ligado", "desligado"]
+        );
+        assert_eq!(
+            Switch::NewVersionNotice.texts(&EN_US).question,
+            "Tell you on Telegram when a new version comes out?"
+        );
+        assert_eq!(
+            Switch::NewOptions.texts(&EN_US).question,
+            "After an update, tell you which setup options have no answer yet?"
+        );
+        assert_eq!(Switch::AutoUpdate.title(&PT_BR), "Atualização automática");
+        assert_eq!(Switch::NewOptions.title(&EN_US), "New options notice");
+        assert_eq!(
+            Switch::NewVersionNotice.title(&PT_BR),
+            "Aviso de versão nova"
+        );
+        assert_eq!(
+            Switch::ALL.map(Switch::step),
+            ["auto-update", "new-options", "new-version-notice"]
+        );
+        assert_eq!(
+            Switch::ALL.map(|switch| switch.hint(&PT_BR)),
+            ["on ou off"; 3]
+        );
+        assert_eq!(Switch::NewOptions.hint(&EN_US), "on or off");
     }
 
     #[test]

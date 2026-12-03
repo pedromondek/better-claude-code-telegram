@@ -34,13 +34,32 @@ fn ended_by(
     SIGNAL_EXIT_BASE + signal
 }
 
+pub type Release = Box<dyn Fn() + Send>;
+
 #[cfg(unix)]
 pub fn watch(interrupted: Option<Interrupted>) {
-    watch_with(interrupted, signal_hook::low_level::emulate_default_handler);
+    watch_with(
+        interrupted,
+        None,
+        signal_hook::low_level::emulate_default_handler,
+    );
 }
 
 #[cfg(unix)]
-pub fn watch_with(interrupted: Option<Interrupted>, emulate: fn(i32) -> std::io::Result<()>) {
+pub fn watch_releasing(release: Release) {
+    watch_with(
+        None,
+        Some(release),
+        signal_hook::low_level::emulate_default_handler,
+    );
+}
+
+#[cfg(unix)]
+pub fn watch_with(
+    interrupted: Option<Interrupted>,
+    release: Option<Release>,
+    emulate: fn(i32) -> std::io::Result<()>,
+) {
     use std::io::{self, IsTerminal, Write};
     use std::sync::atomic::Ordering;
     use std::thread;
@@ -59,6 +78,10 @@ pub fn watch_with(interrupted: Option<Interrupted>, emulate: fn(i32) -> std::io:
                         interrupted.interruption.interrupt();
                     }
                     _ => {
+                        if let Some(release) = &release {
+                            release();
+                        }
+
                         let mut out = io::stdout();
                         let on_terminal = out.is_terminal();
                         let screen = on_terminal.then_some(&mut out as &mut dyn Write);
@@ -73,6 +96,9 @@ pub fn watch_with(interrupted: Option<Interrupted>, emulate: fn(i32) -> std::io:
 
 #[cfg(not(unix))]
 pub fn watch(_interrupted: Option<Interrupted>) {}
+
+#[cfg(not(unix))]
+pub fn watch_releasing(_release: Release) {}
 
 #[cfg(all(test, unix))]
 mod tests {

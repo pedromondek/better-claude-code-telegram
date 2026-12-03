@@ -32,10 +32,10 @@ const JSON_SUFFIX: &str = ".json";
 const DETAIL_MAX_CHARS: usize = 200;
 const CODE_FENCE: char = '`';
 const MARKDOWN_MARKUP: [char; 3] = ['\\', '*', CODE_FENCE];
-const QUOTE_PREFIX: &str = "> ";
-const REASON_EMOJI: &str = "📋";
+pub(crate) const QUOTE_PREFIX: &str = "> ";
+pub(crate) const REASON_EMOJI: &str = "📋";
 const BACK_EMOJI: &str = "🕙";
-const NEXT_EMOJI: &str = "👉";
+pub(crate) const NEXT_EMOJI: &str = "👉";
 const NOT_YOUR_LIMIT: &str = "not your usage limit";
 const MODEL_LIMIT_WORDS: [&str; 2] = ["opus", "sonnet"];
 
@@ -365,7 +365,7 @@ fn usage_outlook(texts: &StopFailureTexts, text: &str, continues: bool) -> Outlo
     }
 }
 
-fn field(emoji: &str, label: &str, value: &str) -> String {
+pub(crate) fn field(emoji: &str, label: &str, value: &str) -> String {
     format!("{QUOTE_PREFIX}{emoji} **{label}:** {value}")
 }
 

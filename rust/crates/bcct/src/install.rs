@@ -8,7 +8,8 @@ use std::process::{Command, Output, Stdio};
 use serde_json::{Map, Number, Value, json};
 
 use crate::config::{
-    DelayKind, VISUAL_REVIEW_KEY, VISUALS_KEY, VisualMode, Visuals, read_config, read_visuals,
+    DelayKind, Switch, UPDATE_MODE_KEY, UpdateMode, VISUAL_REVIEW_KEY, VISUALS_KEY, VisualMode,
+    Visuals, read_config, read_visuals,
 };
 use crate::files::{FileFailure, create_private_dir, write_private};
 use crate::health::Screen;
@@ -21,11 +22,12 @@ use crate::locale::Locale;
 use crate::messages::Messages;
 use crate::paths::CONFIG_FILE;
 use crate::program::{HOST_PROGRAM_LOOKUP, PATH_EXTENSIONS_VARIABLE, ProgramLookup, find_program};
-use crate::self_install::Channel;
 use crate::setup::{
     CHANNEL_PLUGIN_ID, HOOKS_PLUGIN_ID, read_settings, shell_file, whisper_python_works,
 };
-use crate::setup_files::{current_inbox_days, review_name, templated_days, visuals_text};
+use crate::setup_files::{
+    current_inbox_days, review_name, switch_name, templated_days, update_mode_name, visuals_text,
+};
 use crate::shell_rc::{rc_files_without_shell_line, source_line};
 use crate::spinner::{Pending, pending};
 use crate::ui::{bold, info, note, skipped, success, warn};
@@ -95,6 +97,7 @@ pub const MARKETPLACE_REPO: &str = "pedromondek/better-claude-code-telegram";
 pub const TRANSCRIBE_SOURCE: &str =
     include_str!("../../../../plugins/telegram/extensions/transcribe.py");
 const STABLE_REF: &str = "stable";
+const UNSTABLE_REF: &str = "unstable";
 const STDIN_SCRIPT: &str = "-";
 const WHISPER_FOLDER: &str = "whisper";
 const VENV_FOLDER: &str = "whisper/venv";
@@ -370,12 +373,18 @@ pub struct Installed<'a> {
 }
 
 #[must_use]
-pub fn marketplace_source(version: &str) -> String {
-    if Channel::of(version).is_unstable() {
-        format!("{MARKETPLACE_REPO}#v{version}")
-    } else {
-        format!("{MARKETPLACE_REPO}#{STABLE_REF}")
-    }
+pub fn marketplace_source(mode: UpdateMode) -> String {
+    let reference = match mode {
+        UpdateMode::Stable => STABLE_REF,
+        UpdateMode::Unstable => UNSTABLE_REF,
+    };
+
+    format!("{MARKETPLACE_REPO}#{reference}")
+}
+
+#[must_use]
+pub fn pinned_source(version: &str) -> String {
+    format!("{MARKETPLACE_REPO}#v{version}")
 }
 
 #[must_use]
@@ -521,6 +530,7 @@ pub trait Journal {
 pub struct System {
     vars: RefCell<Vec<(OsString, OsString)>>,
     lookup: ProgramLookup,
+    inherits_path: bool,
 }
 
 impl System {
@@ -529,6 +539,7 @@ impl System {
         Self {
             vars: RefCell::new(vars),
             lookup: HOST_PROGRAM_LOOKUP,
+            inherits_path: false,
         }
     }
 
@@ -539,14 +550,17 @@ impl System {
 
     #[must_use]
     pub fn from_process() -> Self {
-        Self::new(
-            [PATH_VARIABLE, PATH_EXTENSIONS_VARIABLE]
-                .into_iter()
-                .filter_map(|name| {
-                    std::env::var_os(name).map(|value| (OsString::from(name), value))
-                })
-                .collect(),
-        )
+        Self {
+            inherits_path: true,
+            ..Self::new(
+                [PATH_VARIABLE, PATH_EXTENSIONS_VARIABLE]
+                    .into_iter()
+                    .filter_map(|name| {
+                        std::env::var_os(name).map(|value| (OsString::from(name), value))
+                    })
+                    .collect(),
+            )
+        }
     }
 
     fn var(&self, wanted: &str) -> Option<OsString> {
@@ -595,6 +609,11 @@ impl System {
             ProgramLookup::PathSearch => self.find_program(program),
         };
         let mut command = Command::new(resolved.as_deref().map_or(program, Path::as_os_str));
+
+        if !self.inherits_path && self.path().is_none() {
+            command.env(PATH_VARIABLE, "");
+        }
+
         command.envs(self.vars.borrow().iter().map(|(name, value)| (name, value)));
         command
     }
@@ -773,6 +792,8 @@ pub enum Kept<'v> {
     Transcription(Option<&'v str>),
     Visuals(VisualsPick),
     VisualReview(bool),
+    UpdateMode(UpdateMode),
+    Switch(Switch, bool),
 }
 
 fn model_dir(hf_cache: &Path, model: &str) -> PathBuf {
@@ -879,6 +900,16 @@ pub fn kept_message(
         }
         Kept::VisualReview(review) => (config.get(VISUAL_REVIEW_KEY) == Some(&Value::Bool(review)))
             .then(|| (messages.visual_review_kept)(review_name(messages, review))),
+        Kept::UpdateMode(mode) => (config.get(UPDATE_MODE_KEY).and_then(Value::as_str)
+            == Some(mode.key()))
+        .then(|| (messages.update_mode_kept)(update_mode_name(messages, mode))),
+        Kept::Switch(switch, on) => {
+            (config.get(switch.key()) == Some(&Value::Bool(on))).then(|| {
+                let texts = switch.texts(messages);
+
+                (texts.kept)(switch_name(texts, on))
+            })
+        }
         Kept::Transcription(model) => {
             let saved = config.get("transcription")?;
             let saved_model = saved.get("model").and_then(Value::as_str);
@@ -1914,19 +1945,22 @@ mod tests {
     const STOP: &str = "stop";
 
     #[test]
-    fn follows_the_stable_branch_on_a_stable_version_and_the_tag_on_a_test_one() {
+    fn follows_the_stable_branch_in_the_stable_mode_and_the_unstable_one_in_the_unstable_mode() {
         assert_eq!(
-            marketplace_source("0.1.0"),
+            marketplace_source(UpdateMode::Stable),
             "pedromondek/better-claude-code-telegram#stable"
         );
         assert_eq!(
-            marketplace_source("1.12.3"),
-            "pedromondek/better-claude-code-telegram#stable"
+            marketplace_source(UpdateMode::Unstable),
+            "pedromondek/better-claude-code-telegram#unstable"
         );
+    }
 
-        for version in ["0.0.1-alpha.1", "0.2.0-beta.3", "0.2.0-rc.1"] {
+    #[test]
+    fn pins_the_tag_of_a_version_asked_by_name() {
+        for version in ["0.1.0", "0.0.1-alpha.1", "0.2.0-beta.3", "0.2.0-rc.1"] {
             assert_eq!(
-                marketplace_source(version),
+                pinned_source(version),
                 format!("pedromondek/better-claude-code-telegram#v{version}")
             );
         }
@@ -2210,6 +2244,35 @@ mod tests {
         );
     }
 
+    #[test]
+    #[ignore = "runs alone in a process without PATH"]
+    fn keeps_the_path_unset_driver() {
+        let command = System::from_process().command("program");
+
+        assert_eq!(std::env::var_os(PATH_VARIABLE), None);
+        assert_eq!(command.get_envs().collect::<Vec<_>>(), []);
+    }
+
+    #[test]
+    fn leaves_the_path_of_a_program_unset_when_the_process_has_none() {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "install::tests::keeps_the_path_unset_driver",
+                "--exact",
+                "--ignored",
+                "--test-threads",
+                "1",
+            ])
+            .env_remove(PATH_VARIABLE)
+            .env_remove(PATH_EXTENSIONS_VARIABLE)
+            .output()
+            .unwrap();
+        let printed = String::from_utf8_lossy(&output.stdout);
+
+        assert!(output.status.success(), "{printed}");
+        assert!(printed.contains("1 passed"), "{printed}");
+    }
+
     fn searching_system(folder: &Path) -> System {
         System::new(vec![
             (OsString::from(PATH_VARIABLE), folder.as_os_str().to_owned()),
@@ -2232,6 +2295,17 @@ mod tests {
         assert!(!system.has_command("missing"));
         assert_eq!(system.command("tool").get_program(), tool.as_os_str());
         assert_eq!(system.command("missing").get_program(), "missing");
+    }
+
+    #[test]
+    fn reaches_no_program_without_a_path_of_its_own() {
+        let isolated = System::new(Vec::new());
+
+        assert!(!isolated.has_command("sh"));
+        assert!(!isolated.has_command("claude"));
+        assert_eq!(isolated.claude_output(&["--version"]), "");
+        assert_eq!(isolated.run_installer("exit 4"), None);
+        assert_eq!(isolated.quiet("sh", &["-c", "exit 0"]), None);
     }
 
     #[test]
@@ -2310,7 +2384,6 @@ mod tests {
         assert_eq!(world.system.run_installer("exit 3"), Some(3));
         assert_eq!(world.system.run_installer("exit 0"), Some(0));
         assert_eq!(world.system.run_installer("kill -9 $$"), None);
-        assert_eq!(System::new(Vec::new()).run_installer("exit 4"), Some(4));
     }
 
     #[test]
@@ -3660,6 +3733,92 @@ mod tests {
                 Path::new("/app"),
                 Path::new("/hub"),
                 &EN_US,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn keeps_the_update_mode_and_the_auto_update_only_when_saved_the_same() {
+        let kept = |kept: Kept<'_>, config: Value| {
+            kept_message(
+                kept,
+                config.as_object().unwrap(),
+                Path::new("/app"),
+                Path::new("/hub"),
+                &EN_US,
+            )
+        };
+        let unstable = Kept::UpdateMode(UpdateMode::Unstable);
+
+        assert_eq!(
+            kept(unstable, serde_json::json!({"updateMode": "unstable"})),
+            Some("Updates kept:\n  • every new version".to_owned())
+        );
+        assert_eq!(
+            kept(unstable, serde_json::json!({"updateMode": "stable"})),
+            None
+        );
+        assert_eq!(
+            kept(Kept::UpdateMode(UpdateMode::Stable), serde_json::json!({})),
+            None
+        );
+        assert_eq!(
+            kept(
+                Kept::Switch(Switch::AutoUpdate, false),
+                serde_json::json!({"autoUpdate": false})
+            ),
+            Some("Automatic update kept:\n  • off".to_owned())
+        );
+        assert_eq!(
+            kept(
+                Kept::Switch(Switch::AutoUpdate, true),
+                serde_json::json!({"autoUpdate": "true"})
+            ),
+            None
+        );
+        assert_eq!(
+            kept(
+                Kept::Switch(Switch::AutoUpdate, true),
+                serde_json::json!({})
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn keeps_the_notices_of_new_options_and_versions_only_when_saved_the_same() {
+        let kept = |kept: Kept<'_>, config: Value, messages: &Messages| {
+            kept_message(
+                kept,
+                config.as_object().unwrap(),
+                Path::new("/app"),
+                Path::new("/hub"),
+                messages,
+            )
+        };
+
+        assert_eq!(
+            kept(
+                Kept::Switch(Switch::NewOptions, true),
+                serde_json::json!({"newOptions": true}),
+                &EN_US
+            ),
+            Some("New options notice kept:\n  • on".to_owned())
+        );
+        assert_eq!(
+            kept(
+                Kept::Switch(Switch::NewVersionNotice, false),
+                serde_json::json!({"newVersionNotice": false}),
+                &crate::messages::PT_BR
+            ),
+            Some("Aviso de versão nova mantido:\n  • desligado".to_owned())
+        );
+        assert_eq!(
+            kept(
+                Kept::Switch(Switch::NewVersionNotice, false),
+                serde_json::json!({"newOptions": false}),
+                &EN_US
             ),
             None
         );

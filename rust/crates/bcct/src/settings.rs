@@ -21,7 +21,10 @@ pub const PERMISSIONS: &str = "permissions";
 pub const ENABLED_PLUGINS: &str = "enabledPlugins";
 pub const DENY: &str = "deny";
 pub const SETTINGS_FILE: &str = "settings.json";
+pub const EXTRA_KNOWN_MARKETPLACES: &str = "extraKnownMarketplaces";
+pub const AUTO_UPDATE: &str = "autoUpdate";
 
+const MARKETPLACE_SOURCE: &str = "source";
 const COMMAND: &str = "command";
 const TYPE: &str = "type";
 const COMMAND_TYPE: &str = "command";
@@ -262,6 +265,72 @@ pub fn enabled_plugin(settings: &Map<String, Value>, plugin_id: &str) -> Option<
         .and_then(Value::as_object)
         .and_then(|plugins| plugins.get(plugin_id))
         .and_then(Value::as_bool)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AutoUpdateEdit {
+    Same,
+    Missing,
+    Changed(Map<String, Value>),
+}
+
+fn marketplace_entry<'a>(
+    settings: &'a Map<String, Value>,
+    name: &str,
+) -> Option<&'a Map<String, Value>> {
+    settings
+        .get(EXTRA_KNOWN_MARKETPLACES)
+        .and_then(Value::as_object)
+        .and_then(|marketplaces| marketplaces.get(name))
+        .and_then(Value::as_object)
+}
+
+#[must_use]
+pub fn marketplace_auto_update(settings: &Map<String, Value>, name: &str) -> Option<bool> {
+    marketplace_entry(settings, name)
+        .map(|entry| entry.get(AUTO_UPDATE) == Some(&Value::Bool(true)))
+}
+
+#[must_use]
+pub fn saved_auto_update(settings: &Map<String, Value>, name: &str) -> Option<bool> {
+    marketplace_entry(settings, name)
+        .and_then(|entry| entry.get(AUTO_UPDATE))
+        .and_then(Value::as_bool)
+}
+
+#[must_use]
+pub fn with_auto_update(
+    settings: &Map<String, Value>,
+    name: &str,
+    on: bool,
+    source: Option<&Value>,
+) -> AutoUpdateEdit {
+    let mut marketplaces = match settings.get(EXTRA_KNOWN_MARKETPLACES) {
+        None => Map::new(),
+        Some(Value::Object(marketplaces)) => marketplaces.clone(),
+        Some(_) => return AutoUpdateEdit::Missing,
+    };
+    let mut entry = match (marketplaces.get(name), source) {
+        (Some(Value::Object(entry)), _) => entry.clone(),
+        (None, Some(source)) => Map::from_iter([(MARKETPLACE_SOURCE.to_owned(), source.clone())]),
+        _ => return AutoUpdateEdit::Missing,
+    };
+
+    if entry.get(AUTO_UPDATE) == Some(&Value::Bool(on)) {
+        return AutoUpdateEdit::Same;
+    }
+
+    entry.insert(AUTO_UPDATE.to_owned(), Value::Bool(on));
+    marketplaces.insert(name.to_owned(), Value::Object(entry));
+
+    let mut changed = settings.clone();
+
+    changed.insert(
+        EXTRA_KNOWN_MARKETPLACES.to_owned(),
+        Value::Object(marketplaces),
+    );
+
+    AutoUpdateEdit::Changed(changed)
 }
 
 fn same(left: &Value, right: &Value) -> bool {
@@ -587,6 +656,103 @@ mod tests {
 
     fn pretty(value: &Value) -> String {
         format!("{}\n", stringify_pretty(value))
+    }
+
+    const OURS: &str = "ours";
+
+    #[test]
+    fn sets_the_auto_update_on_our_marketplace_only() {
+        let settings = map(json!({
+            "model": "opus",
+            "extraKnownMarketplaces": {
+                "other": { "source": { "source": "github", "repo": "o/x" } },
+                "ours": { "source": { "source": "github", "repo": "p/b", "ref": "stable" } }
+            }
+        }));
+
+        assert_eq!(
+            with_auto_update(&settings, OURS, true, None),
+            AutoUpdateEdit::Changed(map(json!({
+                "model": "opus",
+                "extraKnownMarketplaces": {
+                    "other": { "source": { "source": "github", "repo": "o/x" } },
+                    "ours": {
+                        "source": { "source": "github", "repo": "p/b", "ref": "stable" },
+                        "autoUpdate": true
+                    }
+                }
+            })))
+        );
+        assert_eq!(marketplace_auto_update(&settings, OURS), Some(false));
+        assert_eq!(saved_auto_update(&settings, OURS), None);
+        assert_eq!(marketplace_auto_update(&settings, "missing"), None);
+    }
+
+    #[test]
+    fn keeps_an_auto_update_already_set_the_same() {
+        let settings = map(json!({
+            "extraKnownMarketplaces": { "ours": { "source": {}, "autoUpdate": false } }
+        }));
+
+        assert_eq!(
+            with_auto_update(&settings, OURS, false, None),
+            AutoUpdateEdit::Same
+        );
+        assert_eq!(saved_auto_update(&settings, OURS), Some(false));
+        assert!(matches!(
+            with_auto_update(&settings, OURS, true, None),
+            AutoUpdateEdit::Changed(_)
+        ));
+    }
+
+    #[test]
+    fn declares_our_marketplace_with_its_source_only_when_given_one() {
+        let source = json!({ "source": "github", "repo": "p/b", "ref": "unstable" });
+
+        assert_eq!(
+            with_auto_update(&Map::new(), OURS, false, None),
+            AutoUpdateEdit::Missing
+        );
+        assert_eq!(
+            with_auto_update(&Map::new(), OURS, false, Some(&source)),
+            AutoUpdateEdit::Changed(map(json!({
+                "extraKnownMarketplaces": { "ours": { "source": source, "autoUpdate": false } }
+            })))
+        );
+    }
+
+    #[test]
+    fn refuses_to_touch_marketplaces_that_are_not_objects() {
+        let source = json!({ "source": "github" });
+
+        for settings in [
+            json!({ "extraKnownMarketplaces": [1] }),
+            json!({ "extraKnownMarketplaces": { "ours": "p/b" } }),
+        ] {
+            assert_eq!(
+                with_auto_update(&map(settings.clone()), OURS, true, Some(&source)),
+                AutoUpdateEdit::Missing,
+                "{settings}"
+            );
+            assert_eq!(marketplace_auto_update(&map(settings), OURS), None);
+        }
+    }
+
+    #[test]
+    fn reads_the_auto_update_as_on_only_when_it_is_the_boolean_true() {
+        let flag = |value: Value| {
+            let settings =
+                map(json!({ "extraKnownMarketplaces": { "ours": { "autoUpdate": value } } }));
+
+            (
+                marketplace_auto_update(&settings, OURS),
+                saved_auto_update(&settings, OURS),
+            )
+        };
+
+        assert_eq!(flag(json!(true)), (Some(true), Some(true)));
+        assert_eq!(flag(json!("true")), (Some(false), None));
+        assert_eq!(flag(json!(1)), (Some(false), None));
     }
 
     #[test]

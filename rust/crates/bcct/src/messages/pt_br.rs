@@ -5,10 +5,11 @@ use crate::update::UPDATE_COMMAND;
 
 use super::{
     BcctChoices, BcctHints, ChangeKinds, ChannelNames, FailureCopy, FixTexts, HealthDetail,
-    HealthGroupTitles, HealthLabels, HookReasons, Messages, PairingChoices, PythonEnvFailed,
-    QuietPresets, SettingHints, SettingsKeys, StatuslineChoiceHints, StatuslineChoices,
-    StatuslineDetail, StatuslineOursChoices, StatuslineOursHints, StepLabels, StepTitles,
-    StopFailureTexts, TranscriptionModels, UpdateTexts, format_delay,
+    HealthGroupTitles, HealthLabels, HookReasons, LauncherReasons, Messages, NoticeTexts,
+    PairingChoices, PythonEnvFailed, QuietPresets, SettingHints, SettingsKeys,
+    StatuslineChoiceHints, StatuslineChoices, StatuslineDetail, StatuslineOursChoices,
+    StatuslineOursHints, StepLabels, StepTitles, StopFailureTexts, SwitchTexts,
+    TranscriptionModels, UpdateTexts, format_delay,
 };
 
 const WEEKDAYS: [&str; 7] = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
@@ -38,6 +39,10 @@ pub(super) const MESSAGES: Messages = Messages {
     },
     step_titles: StepTitles {
         language: "Language / Idioma",
+        update_mode: "Atualizações",
+        auto_update: "Atualização automática",
+        new_options: "Aviso de opções novas",
+        new_version_notice: "Aviso de versão nova",
         plugin: "Plugins",
         token: "Token do bot",
         pairing: "Pareamento",
@@ -145,6 +150,10 @@ pub(super) const MESSAGES: Messages = Messages {
         visuals: "off, prints ou video",
         visual_review: "on ou off",
         statusline: "on, after, replace, custom ou off",
+        update_mode: "stable ou unstable",
+        auto_update: "on ou off",
+        new_options: "on ou off",
+        new_version_notice: "on ou off",
     },
     inbox_question: "Dias para manter as fotos e arquivos recebidos pelo Telegram antes de apagar",
     inbox_days_label: |days| format!("{days} dia(s)"),
@@ -176,6 +185,109 @@ pub(super) const MESSAGES: Messages = Messages {
         format!("Revisão antes de enviar:\n  • {summary}\nSalva em {file}.")
     },
     visual_review_kept: |summary| format!("Revisão antes de enviar mantida:\n  • {summary}"),
+    update_mode_question: "Quais versões as atualizações trazem?",
+    update_mode_labels: [
+        "Só as estáveis",
+        "Toda versão nova (alpha, beta, rc e estável)",
+    ],
+    update_mode_names: ["só as estáveis", "toda versão nova"],
+    update_mode_saved: |mode, file| format!("Atualizações:\n  • {mode}\nSalvo em {file}."),
+    update_mode_kept: |mode| format!("Atualizações mantidas:\n  • {mode}"),
+    update_mode_switch: |from, to| {
+        format!("O marketplace ainda segue {from}. Rode '{UPDATE_COMMAND}' para passar a {to}.")
+    },
+    update_mode_switch_stable: |from, to| {
+        format!(
+            "O marketplace ainda segue {from}. Rode '{UPDATE_COMMAND}' para passar a {to}; uma versão de teste mais nova que a estável mais nova volta para a estável mais nova."
+        )
+    },
+    auto_update: SwitchTexts {
+        question: "Atualizar o bcct sozinho quando o Claude Code abre?",
+        labels: ["Ligada", "Desligada (só com 'bcct update')"],
+        names: ["ligada", "desligada"],
+        saved: |state, file| format!("Atualização automática:\n  • {state}\nSalva em {file}."),
+        kept: |state| format!("Atualização automática mantida:\n  • {state}"),
+    },
+    auto_update_applied: |state, file| {
+        format!("Atualização automática do marketplace {state} em {file}.")
+    },
+    new_options: SwitchTexts {
+        question: "Depois de uma atualização, avisar quais opções do setup ainda não têm resposta?",
+        labels: ["Ligado", "Desligado (elas ficam no padrão)"],
+        names: ["ligado", "desligado"],
+        saved: |state, file| format!("Aviso de opções novas:\n  • {state}\nSalvo em {file}."),
+        kept: |state| format!("Aviso de opções novas mantido:\n  • {state}"),
+    },
+    new_version_notice: SwitchTexts {
+        question: "Avisar no Telegram quando sair uma versão nova?",
+        labels: ["Ligado", "Desligado"],
+        names: ["ligado", "desligado"],
+        saved: |state, file| format!("Aviso de versão nova:\n  • {state}\nSalvo em {file}."),
+        kept: |state| format!("Aviso de versão nova mantido:\n  • {state}"),
+    },
+    notices: NoticeTexts {
+        binary_updating: |plugin, binary| {
+            format!(
+                "bcct: o plugin está na {plugin} e o binário na {binary}; o binário está sendo atualizado para a {plugin} em segundo plano e vale a partir da próxima sessão."
+            )
+        },
+        binary_updating_context: |plugin, binary| {
+            format!(
+                "better-claude-code-telegram: plugin {plugin}, binário {binary}; o binário está sendo atualizado para a {plugin} em segundo plano. Avise o usuário que vale a partir da próxima sessão, sem nada a rodar."
+            )
+        },
+        binary_update_failed: |plugin, binary, reason| {
+            format!(
+                "bcct: o plugin está na {plugin} e o binário na {binary}. A atualização do binário para a {plugin} falhou: {reason}. Tenta de novo no próximo início de sessão ou em uma hora; ou rode '{UPDATE_COMMAND}'."
+            )
+        },
+        binary_update_failed_context: |plugin, binary, reason| {
+            format!(
+                "better-claude-code-telegram: plugin {plugin}, binário {binary}; a atualização automática do binário para a {plugin} falhou: {reason}. Tenta de novo no próximo início de sessão ou em uma hora. Avise o usuário e recomende rodar '{UPDATE_COMMAND}'."
+            )
+        },
+        binary_retrying: |plugin, binary, reason| {
+            format!(
+                "bcct: o plugin está na {plugin} e o binário na {binary}. A última atualização do binário para a {plugin} falhou: {reason}. Ela está sendo tentada de novo agora em segundo plano e vale a partir da próxima sessão."
+            )
+        },
+        binary_retrying_context: |plugin, binary, reason| {
+            format!(
+                "better-claude-code-telegram: plugin {plugin}, binário {binary}; a última atualização automática do binário para a {plugin} falhou: {reason}, e ela está sendo tentada de novo agora em segundo plano. Avise o usuário que vale a partir da próxima sessão, sem nada a rodar; se falhar de novo, recomende rodar '{UPDATE_COMMAND}'."
+            )
+        },
+        reasons: LauncherReasons {
+            platform: "este sistema ou processador não tem binário do bcct",
+            checksum: "o checksums.txt do plugin não tem o hash deste binário",
+            downloader: "nem o curl nem o wget estão instalados",
+            download: "o download da Release do GitHub falhou (sem internet?)",
+            sha256_tool: "não há sha256sum, shasum nem openssl para conferir o hash",
+            hash: "o binário baixado não confere com o hash",
+            self_install: "não deu para instalar o binário novo",
+            interrupted: "parou antes de terminar",
+            unknown: |code| format!("um erro desconhecido ({code})"),
+        },
+        pending_terminal: |titles, setup, skills| {
+            format!(
+                "bcct: opções do setup sem resposta, no padrão por enquanto: {titles}. Escolha com '{setup}' no terminal, ou {skills} aqui."
+            )
+        },
+        pending_context: |steps, setup, skills, stop| {
+            format!(
+                "better-claude-code-telegram: as opções do setup {steps} ainda não têm resposta na config e usam o padrão. Avise o usuário e ofereça escolher agora com {skills} (ou '{setup}' no terminal, que pergunta só essas). Para parar estes avisos: '{stop}'."
+            )
+        },
+        pending_title: "Opções do setup sem resposta",
+        pending_options_label: "Opções",
+        pending_set_label: "Escolher",
+        pending_set: |setup, skills| format!("{setup} no terminal, ou {skills} no Claude Code"),
+        pending_stop_label: "Parar estes avisos",
+        version_title: "Versão nova do bcct",
+        version_summary_label: "Resumo",
+        version_release_label: "Release",
+        version_update_label: "Atualizar",
+        version_update_automatic: "sozinho no próximo início do Claude Code",
+    },
     chromium_missing_warning: concat!(
         "Falta o Chromium do Playwright: instale com '",
         crate::chromium_install_command!(),
@@ -246,6 +358,12 @@ pub(super) const MESSAGES: Messages = Messages {
         version: "Versão",
         app_dir: "Pasta do app",
         hooks: "Hooks",
+        update_mode: "Modo de atualização",
+        auto_update: "Atualização automática",
+        launcher_update: "Atualização do binário pelo plugin",
+        new_options: "Aviso de opções novas",
+        new_version_notice: "Aviso de versão nova",
+        new_version: "Versão mais nova",
     },
     health_detail: HealthDetail {
         found: "encontrado",
@@ -354,6 +472,63 @@ pub(super) const MESSAGES: Messages = Messages {
             format!("o plugin está na {plugin} e o binário na {binary}. Rode '{UPDATE_COMMAND}'.")
         },
         version_unknown: "sem como comparar (veja Launcher e Plugins)",
+        update_mode_follows: |mode, reference| format!("{mode}, o marketplace segue {reference}"),
+        update_mode_differs: |mode, reference| {
+            format!("{mode}, mas o marketplace segue {reference}. Rode '{UPDATE_COMMAND}'.")
+        },
+        update_mode_unknown: |mode| format!("{mode}; não deu para ler a ref do marketplace"),
+        auto_update_on: "ligada",
+        auto_update_off: concat!(
+            "desligada (opcional). Rode '",
+            crate::setup_command!(),
+            " auto-update'."
+        ),
+        auto_update_missing: |file| {
+            format!("o marketplace não está em {file}. Rode '{SETUP_COMMAND} auto-update'.")
+        },
+        launcher_update_none: "nenhuma até agora",
+        launcher_update_done: |version| format!("o binário foi atualizado para a {version}"),
+        launcher_update_kept: |version| {
+            format!(
+                "o binário {version} foi instalado sem passar a ser o ativo: a versão ativa mudou durante a instalação"
+            )
+        },
+        launcher_update_running: |version| {
+            format!("o binário está sendo atualizado para a {version} em segundo plano")
+        },
+        launcher_update_retrying: |version, reason| {
+            format!(
+                "o binário está sendo atualizado para a {version} em segundo plano, de novo depois que a última tentativa falhou: {reason}"
+            )
+        },
+        launcher_update_failed: |version, reason| {
+            format!(
+                "a atualização do binário para a {version} falhou: {reason}. Tenta de novo no próximo início de sessão ou em uma hora; ou rode '{UPDATE_COMMAND}'."
+            )
+        },
+        launcher_update_unreadable: |file| {
+            format!("{file} não é válido; o plugin o grava de novo na próxima atualização")
+        },
+        new_options_on: "ligado",
+        new_options_pending: |titles, command| {
+            format!("ligado; ainda sem resposta: {titles}. Rode '{command}'.")
+        },
+        new_options_off: concat!(
+            "desligado (opcional). Rode '",
+            crate::setup_command!(),
+            " new-options'."
+        ),
+        new_version_notice_on: "ligado",
+        new_version_notice_off: concat!(
+            "desligado (opcional). Rode '",
+            crate::setup_command!(),
+            " new-version-notice'."
+        ),
+        new_version_newer: |newest, binary| {
+            format!("saiu a {newest} e o binário está na {binary}. Rode '{UPDATE_COMMAND}'.")
+        },
+        new_version_current: |version| format!("{version}, em dia"),
+        new_version_unchecked: "ainda não conferida; com o aviso de versão nova ligado, confere uma vez por dia quando uma sessão abre",
         app_writable: "gravável",
         app_no_permission: |folder| {
             format!(
@@ -734,6 +909,11 @@ pub(super) const MESSAGES: Messages = Messages {
         "' para valer."
     ),
     done_live: "Pronto. Já vale para as próximas mensagens, sem reabrir nada.",
+    done_next_start: concat!(
+        "Pronto. Vale a partir do próximo início do Claude Code ou do próximo '",
+        crate::update_command!(),
+        "'."
+    ),
     done_new_terminal: "Pronto. Abra um terminal novo para valer.",
     question_released: |instance, headers| format!("Pergunta de [{instance}] solta: {headers}"),
     nothing_pending: |session_prefix| match session_prefix {
@@ -756,7 +936,12 @@ pub(super) const MESSAGES: Messages = Messages {
     self_install_hash_mismatch: "O arquivo não confere com o hash esperado; nada foi instalado.",
     self_install_not_bcct: "O arquivo não respondeu como bcct; nada foi instalado.",
     self_install_failed: "Não foi possível instalar o bcct: falha ao ler ou gravar o arquivo ou a pasta do app.",
-    self_install_usage: "Uso: bcct self-install <arquivo> --sha256 <hash> [--from npm|release|manual]",
+    self_install_kept: |version| {
+        format!(
+            "bcct {version} instalado sem passar a ser o ativo: a versão ativa mudou durante a instalação."
+        )
+    },
+    self_install_usage: "Uso: bcct self-install <arquivo> --sha256 <hash> [--from npm|release|manual] [--if-active <versão>]",
     version_installed: "Instaladas:",
     version_active: "ativa",
     version_channels: ChannelNames {
@@ -899,27 +1084,37 @@ pub(super) const MESSAGES: Messages = Messages {
         },
         failure_released: |instance, text| format!("Aviso de erro de [{instance}] solto: {text}"),
         waiting_released: |instance| format!("Aviso de espera de [{instance}] solto"),
+        notice_released: |text| format!("Aviso do bcct solto: {text}"),
     },
     update: UpdateTexts {
         looking: "Procurando versões no npm",
-        switching: |from, to| format!("Trocando o canal: #{from} → #{to}"),
+        switching: |from, to| format!("Trocando o canal: {from} → {to}"),
+        switching_to: |to| format!("Trocando o canal para {to}"),
+        mode_unstable: |version| {
+            format!(
+                "A {version} é uma versão de teste, então o modo de atualização passou a instável (toda versão nova). Para voltar, rode '{SETUP_COMMAND} update-mode'."
+            )
+        },
+        going_back: |installed, newest| {
+            format!(
+                "Voltando da {installed} para a {newest}, a estável mais nova, porque o modo de atualização é estável."
+            )
+        },
         plugins: |from, to| format!("Plugins: {from} → {to}"),
         binary: |from, to| format!("Binário: {from} → {to}"),
         reload: "Vale nas sessões novas do Claude Code; nas abertas, rode /reload-plugins.",
         newest_stable: |version| format!("Já está na {version}, a estável mais nova."),
         already: |version| format!("Já está na {version}."),
         check: |from, to| format!("Atualizaria de {from} para {to} (plugins e binário)."),
-        unstable_intro: |channel, version| {
-            format!("Você está numa versão de teste ({channel} {version}).")
+        check_binary: |from, to| format!("Atualizaria o binário de {from} para {to}."),
+        check_plugins: |from, to| format!("Atualizaria os plugins de {from} para {to}."),
+        check_switch: |from, to| format!("Trocaria o canal: {from} → {to}."),
+        check_switch_to: |to| format!("Trocaria o canal para {to}."),
+        check_mode: |version| {
+            format!(
+                "Passaria o modo de atualização para instável, porque a {version} é uma versão de teste."
+            )
         },
-        newest_alpha: |version| format!("Alpha mais nova: {version}"),
-        newest_beta: |version| format!("Beta mais nova: {version}"),
-        newest_stable_option: |version| format!("Estável mais nova: {version}"),
-        the_current: "(a atual)",
-        which: |numbers, default| format!("Qual? ({numbers}; Enter: {default}):"),
-        pick: |version, options| format!("Versão de teste {version}. Escolha com {options}."),
-        pick_option: |channel, version| format!("'{UPDATE_COMMAND} {channel}' ({version})"),
-        or: " ou ",
         and: " e ",
         cleanup_question: |count, versions| {
             format!(
@@ -946,9 +1141,37 @@ pub(super) const MESSAGES: Messages = Messages {
             "' de novo."
         ),
         plugin_failed: |line| format!("Plugins: {line}. Rode '{UPDATE_COMMAND}' de novo."),
-        plugin_stayed: |have, want| {
+        resuming: |to| format!("Retomando a troca de canal para {to}"),
+        switch_resume: concat!(
+            "A troca de canal parou no meio; rode '",
+            crate::update_command!(),
+            "' de novo para retomá-la."
+        ),
+        switch_pending: |to| {
             format!(
-                "O plugin telegram-hooks ficou na {have}, não na {want}. Rode '{UPDATE_COMMAND}' de novo."
+                "Uma troca de canal para {to} parou no meio. Rode '{UPDATE_COMMAND}' para retomá-la."
+            )
+        },
+        other_scope: |plugin, scope| {
+            format!(
+                "Plugins: o {plugin} está instalado no escopo {scope}, e o bcct só funciona no escopo de usuário, já que o bot, o token e o pareamento são só seus. Passe-o para o escopo de usuário e rode '{UPDATE_COMMAND}' de novo:\n  claude plugin uninstall {plugin} --scope {scope}\n  {SETUP_COMMAND} plugin\n  {UPDATE_COMMAND}"
+            )
+        },
+        other_scope_in: |plugin, scope, folder| {
+            format!(
+                "Plugins: o {plugin} está instalado no escopo {scope} de {folder}, e o bcct só funciona no escopo de usuário, já que o bot, o token e o pareamento são só seus. Passe-o para o escopo de usuário e rode '{UPDATE_COMMAND}' de novo:\n  cd \"{folder}\"\n  claude plugin uninstall {plugin} --scope {scope}\n  {SETUP_COMMAND} plugin\n  {UPDATE_COMMAND}"
+            )
+        },
+        busy: concat!(
+            "Outra atualização do bcct está em andamento (a instalação em segundo plano do plugin ou outro '",
+            crate::update_command!(),
+            "'). Rode '",
+            crate::update_command!(),
+            "' de novo daqui a alguns minutos."
+        ),
+        plugin_stayed: |plugin, have, want| {
+            format!(
+                "O plugin {plugin} ficou na {have}, não na {want}. Rode '{UPDATE_COMMAND}' de novo."
             )
         },
         only_newest_stable: |version, newest| {

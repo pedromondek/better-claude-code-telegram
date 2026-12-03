@@ -18,15 +18,19 @@ const SHIM_PATH = "${CLAUDE_PLUGIN_ROOT}/scripts/bcct";
 const SHIM_RUN = /"\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/bcct" (\w+)/g;
 const SETUP_COMMAND = "npx @pedromondek/better-claude-code-telegram";
 const SKILL_SUBCOMMANDS = {
+  "auto-update": "setup",
   delay: "setup",
   health: "health",
   inbox: "setup",
   language: "setup",
+  "new-options": "setup",
+  "new-version-notice": "setup",
   "quiet-hours": "setup",
   release: "release",
   statusline: "setup",
   transcription: "setup",
   update: "update",
+  "update-mode": "setup",
   visuals: "setup",
 };
 const HEALTH_CHECK_LABELS = {
@@ -36,6 +40,12 @@ const HEALTH_CHECK_LABELS = {
   Plugins: "plugins",
   Launcher: "launcher",
   Version: "binary and plugin versions",
+  LauncherUpdate: "binary update by the plugin",
+  NewVersion: "newest version",
+  UpdateMode: "update mode",
+  AutoUpdate: "automatic update",
+  NewOptions: "new options notice",
+  NewVersionNotice: "new version notice",
   Shell: "shell line",
   Path: "bcct on PATH",
   AppDir: "app folder",
@@ -71,10 +81,13 @@ describe("bcct skills", () => {
         .toSorted(),
     ).toEqual(
       [
+        "auto-update",
         "delay",
         "health",
         "inbox",
         "language",
+        "new-options",
+        "new-version-notice",
         "pairing",
         "quiet-hours",
         "release",
@@ -84,6 +97,7 @@ describe("bcct skills", () => {
         "transcription",
         "uninstall",
         "update",
+        "update-mode",
         "visuals",
       ].toSorted(),
     );
@@ -205,13 +219,17 @@ describe("bcct skills", () => {
   });
 
   it("sets only the steps the bcct setup accepts with --set", () => {
-    const source = readFileSync(join(RUST_SOURCE, "setup_run.rs"), "utf8");
-    const settable = /const SETTABLE_STEPS: \[&str; \d+\] = \[([^\]]+)\]/u
-      .exec(source)?.[1]
-      .match(/"[\w-]+"/gu)
-      ?.map((step) => step.slice(1, -1));
+    const source = readFileSync(join(RUST_SOURCE, "setup_options.rs"), "utf8");
+    const table =
+      /const SETTABLE_OPTIONS: \[SettableOption; \d+\] = \[([\s\S]+?)\n\];/u.exec(
+        source,
+      )?.[1] ?? "";
+    const settable = [...table.matchAll(/option\(\s*"([\w-]+)"/gu)].map(
+      ([, step]) => step,
+    );
 
     expect(settable).toContain("delays");
+    expect(settable).toContain("new-version-notice");
 
     for (const { text } of skills()) {
       for (const [, step] of text.matchAll(/--set ([\w-]+)/g)) {
@@ -358,6 +376,49 @@ describe("bcct skills", () => {
 
     expect(update?.text).toContain(
       "When the plugins need to change, the only stable version accepted is the newest stable: bcct refuses an older one with a line with ✘ that points to `bcct update stable`. Test versions (alpha, beta and rc) have no such limit.",
+    );
+  });
+
+  it("asks the update mode with the stable one recommended and saves it through --set", () => {
+    const updateMode = skills().find(({ name }) => name === "update-mode");
+
+    expect(updateMode?.frontmatter).toContain(
+      'argument-hint: "[stable | unstable]"',
+    );
+    expect(updateMode?.text).toContain('"Stable ones only (Recommended)"');
+    expect(updateMode?.text).toContain(
+      '`"${CLAUDE_PLUGIN_ROOT}/scripts/bcct" setup --set update-mode <stable|unstable>`',
+    );
+    expect(updateMode?.text).toContain("tell the user to run `bcct update`");
+  });
+
+  it("asks the automatic update with on recommended and saves it through --set", () => {
+    const autoUpdate = skills().find(({ name }) => name === "auto-update");
+
+    expect(autoUpdate?.frontmatter).toContain('argument-hint: "[on | off]"');
+    expect(autoUpdate?.text).toContain('"On (Recommended)"');
+    expect(autoUpdate?.text).toContain(
+      '`"${CLAUDE_PLUGIN_ROOT}/scripts/bcct" setup --set auto-update <on|off>`',
+    );
+    expect(autoUpdate?.text).toContain("the current value (`autoUpdate`)");
+  });
+
+  it("lets the update with no target follow the update mode, without a menu of channels", () => {
+    const update = skills().find(({ name }) => name === "update");
+
+    expect(update?.text).toContain(
+      "Without a target, bcct follows the update mode (`/bcct:update-mode`)",
+    );
+    expect(update?.text).not.toContain("On a test version");
+    expect(update?.text).toContain(
+      "A test version asked by name turns the update mode unstable",
+    );
+    expect(update?.text).not.toContain("stays installed");
+    expect(update?.text).toContain(
+      "a test version newer than the newest stable goes back to the newest stable, plugins and binary",
+    );
+    expect(update?.text).toContain(
+      "When a line with ⚠ above it says the update goes back to the newest stable, put that line in the question too.",
     );
   });
 

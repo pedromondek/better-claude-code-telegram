@@ -21,6 +21,8 @@ macro_rules! repository_url {
 
 pub const NPM_PACKAGE: &str = crate::npm_package!();
 pub const SETUP_COMMAND: &str = crate::setup_command!();
+pub const BCCT_SETUP_COMMAND: &str = "bcct setup";
+pub const SKILL_PREFIX: &str = "/bcct:";
 pub const REPOSITORY_URL: &str = crate::repository_url!();
 pub const INSTALL_SCRIPT_POSIX: &str = "install.sh";
 pub const INSTALL_SCRIPT_WINDOWS: &str = "install.ps1";
@@ -28,8 +30,29 @@ pub const INSTALL_SCRIPT_WINDOWS: &str = "install.ps1";
 #[cfg(test)]
 mod tests {
     use super::{
-        INSTALL_SCRIPT_POSIX, INSTALL_SCRIPT_WINDOWS, NPM_PACKAGE, REPOSITORY_URL, SETUP_COMMAND,
+        BCCT_SETUP_COMMAND, INSTALL_SCRIPT_POSIX, INSTALL_SCRIPT_WINDOWS, NPM_PACKAGE,
+        REPOSITORY_URL, SETUP_COMMAND, SKILL_PREFIX,
     };
+
+    #[test]
+    fn names_the_skills_after_the_bcct_plugin_and_the_setup_after_the_command() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../plugins/bcct/.claude-plugin/plugin.json"
+        );
+        let manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+
+        assert_eq!(
+            SKILL_PREFIX,
+            format!("/{}:", manifest["name"].as_str().unwrap())
+        );
+        assert_eq!(BCCT_SETUP_COMMAND, "bcct setup");
+        assert_eq!(
+            crate::update::UPDATE_COMMAND.split(' ').next(),
+            BCCT_SETUP_COMMAND.split(' ').next()
+        );
+    }
 
     #[test]
     fn finds_each_install_script_in_the_install_folder() {

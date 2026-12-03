@@ -4,17 +4,19 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Number, Value};
 
-use crate::config::{DEFAULT_INBOX_RETENTION_DAYS, VisualMode, read_config};
+use crate::config::{DEFAULT_INBOX_RETENTION_DAYS, UpdateMode, VisualMode, read_config};
 use crate::files::{FileFailure, create_private_dir, write_private};
+use crate::install::MARKETPLACE_NAME;
 use crate::journal::{Journal, link_target};
 use crate::js::{
     join_path, js_number, js_template, js_trim, js_truthy, stringify, stringify_pretty,
 };
-use crate::messages::Messages;
+use crate::messages::{Messages, SwitchTexts};
 use crate::paths::{CONFIG_FILE, PREVIOUS_STATUSLINE_FILE};
 use crate::settings::{
-    STATUS_LINE, is_our_statusline, not_removed, not_saved, remove_if_present, with_env_denied,
-    with_status_line, without_env_denied, without_our_statusline, write_json_atomic,
+    AutoUpdateEdit, STATUS_LINE, is_our_statusline, not_removed, not_saved, remove_if_present,
+    with_auto_update, with_env_denied, with_status_line, without_env_denied,
+    without_our_statusline, write_json_atomic,
 };
 use crate::setup::{
     ENV_FILE, STATUSLINE_REQUEST_FILE, env_deny_rule, read_settings, statusline_after_command,
@@ -256,6 +258,43 @@ pub fn review_name(messages: &Messages, review: bool) -> &'static str {
     let [with_review, sent_directly] = messages.visual_review_names;
 
     if review { with_review } else { sent_directly }
+}
+
+#[must_use]
+pub fn update_mode_name(messages: &Messages, mode: UpdateMode) -> &'static str {
+    let [stable, unstable] = messages.update_mode_names;
+
+    match mode {
+        UpdateMode::Stable => stable,
+        UpdateMode::Unstable => unstable,
+    }
+}
+
+#[must_use]
+pub fn switch_name(texts: &SwitchTexts, on: bool) -> &'static str {
+    let [on_name, off_name] = texts.names;
+
+    if on { on_name } else { off_name }
+}
+
+pub fn write_auto_update(
+    settings_file: &Path,
+    app_dir: &Path,
+    on: bool,
+    source: Option<&Value>,
+    journal: &mut Journal,
+    messages: &Messages,
+) -> Result<bool, ConfigError> {
+    let settings = read_settings(settings_file, messages).map_err(ConfigError::Refused)?;
+    let AutoUpdateEdit::Changed(changed) =
+        with_auto_update(&settings, MARKETPLACE_NAME, on, source)
+    else {
+        return Ok(false);
+    };
+
+    write_json_atomic(settings_file, app_dir, &changed, journal)?;
+
+    Ok(true)
 }
 
 #[must_use]
@@ -569,6 +608,110 @@ pub fn remove_our_settings(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::messages::{EN_US, PT_BR};
+
+    const OURS: &str = "better-claude-code-telegram";
+
+    #[test]
+    fn names_the_update_mode_and_the_auto_update_in_the_language_of_the_setup() {
+        assert_eq!(
+            update_mode_name(&EN_US, crate::config::UpdateMode::Stable),
+            "stable ones only"
+        );
+        assert_eq!(
+            update_mode_name(&PT_BR, crate::config::UpdateMode::Unstable),
+            "toda versão nova"
+        );
+        assert_eq!(switch_name(&EN_US.auto_update, true), "on");
+        assert_eq!(switch_name(&PT_BR.auto_update, false), "desligada");
+        assert_eq!(switch_name(&PT_BR.new_options, true), "ligado");
+        assert_eq!(switch_name(&EN_US.new_version_notice, false), "off");
+    }
+
+    #[test]
+    fn writes_the_auto_update_on_our_entry_and_keeps_the_rest_of_the_settings() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings_file = folder.path().join("settings.json");
+        let mut journal = Journal::new();
+
+        fs::write(
+            &settings_file,
+            "{\n  \"model\": \"opus\",\n  \"extraKnownMarketplaces\": {\n    \"better-claude-code-telegram\": { \"source\": { \"source\": \"github\" } }\n  }\n}\n",
+        )
+        .unwrap();
+
+        let written = write_auto_update(
+            &settings_file,
+            folder.path(),
+            false,
+            None,
+            &mut journal,
+            &EN_US,
+        );
+        let saved = read_settings(&settings_file, &EN_US).unwrap();
+
+        assert_eq!(written, Ok(true));
+        assert!(
+            fs::read_to_string(&settings_file)
+                .unwrap()
+                .starts_with("{\n  \"model\": \"opus\",\n")
+        );
+        assert_eq!(saved["model"], "opus");
+        assert_eq!(
+            saved["extraKnownMarketplaces"][OURS],
+            serde_json::json!({ "source": { "source": "github" }, "autoUpdate": false })
+        );
+        assert_eq!(journal.changes().len(), 1);
+        assert_eq!(
+            write_auto_update(
+                &settings_file,
+                folder.path(),
+                false,
+                None,
+                &mut journal,
+                &EN_US
+            ),
+            Ok(false)
+        );
+    }
+
+    #[test]
+    fn writes_nothing_without_our_entry_or_with_settings_that_are_not_json() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings_file = folder.path().join("settings.json");
+        let mut journal = Journal::new();
+
+        assert_eq!(
+            write_auto_update(
+                &settings_file,
+                folder.path(),
+                true,
+                None,
+                &mut journal,
+                &EN_US
+            ),
+            Ok(false)
+        );
+        assert!(!settings_file.exists());
+
+        fs::write(&settings_file, "{broken").unwrap();
+
+        assert_eq!(
+            write_auto_update(
+                &settings_file,
+                folder.path(),
+                true,
+                None,
+                &mut journal,
+                &EN_US
+            ),
+            Err(ConfigError::Refused((EN_US.settings_invalid)(
+                &settings_file.to_string_lossy()
+            )))
+        );
+        assert_eq!(fs::read_to_string(&settings_file).unwrap(), "{broken");
+        assert_eq!(journal.changes(), Vec::new());
+    }
 
     #[test]
     fn leaves_the_config_untouched_when_the_key_to_remove_is_missing() {

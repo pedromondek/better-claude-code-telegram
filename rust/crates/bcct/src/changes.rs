@@ -2,16 +2,22 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use crate::config::{VISUAL_REVIEW_KEY, VISUALS_KEY, VisualMode};
+use crate::config::{
+    Switch, UPDATE_MODE_KEY, UpdateMode, VISUAL_REVIEW_KEY, VISUALS_KEY, VisualMode,
+};
+use crate::install::MARKETPLACE_NAME;
 use crate::journal::{Change, Journal};
 use crate::js::{js_basename, js_template, js_truthy, ordered_entries, parse_json, stringify};
 use crate::messages::Messages;
 use crate::paths::CONFIG_FILE;
 use crate::settings::{
     DENY, ENABLED_PLUGINS, PERMISSIONS, SETTINGS_FILE, STATUS_LINE, deny_includes,
+    saved_auto_update,
 };
 use crate::setup::{StatuslineKind, read_text, statusline_kind};
-use crate::setup_files::{review_name, templated_days, templated_delay, visuals_text};
+use crate::setup_files::{
+    review_name, switch_name, templated_days, templated_delay, update_mode_name, visuals_text,
+};
 use crate::ui::{green, info, note};
 
 pub const LANGUAGE_ICON: &str = "🌐";
@@ -23,6 +29,7 @@ pub const TRANSCRIPTION_ICON: &str = "🎤";
 pub const INBOX_ICON: &str = "📥";
 pub const VISUALS_ICON: &str = "🖼";
 pub const STATUSLINE_ICON: &str = "📊";
+pub const UPDATES_ICON: &str = "🔄";
 pub const SECURITY_RULE_ICON: &str = "🔒";
 
 const PROTECTION_FAILED: &str = "((intermediate value) ?? []).includes is not a function";
@@ -47,10 +54,25 @@ enum ConfigKey {
     Inbox,
     Visuals,
     VisualReview,
+    UpdateMode,
+    Switch(Switch),
 }
 
-const CONFIG_KEYS: [(&str, ConfigKey); 7] = [
+const CONFIG_KEYS: [(&str, ConfigKey); 11] = [
     ("language", ConfigKey::Language),
+    (UPDATE_MODE_KEY, ConfigKey::UpdateMode),
+    (
+        Switch::AutoUpdate.key(),
+        ConfigKey::Switch(Switch::AutoUpdate),
+    ),
+    (
+        Switch::NewOptions.key(),
+        ConfigKey::Switch(Switch::NewOptions),
+    ),
+    (
+        Switch::NewVersionNotice.key(),
+        ConfigKey::Switch(Switch::NewVersionNotice),
+    ),
     ("delayMinutes", ConfigKey::Delay),
     ("quietHours", ConfigKey::QuietHours),
     ("transcription", ConfigKey::Transcription),
@@ -109,6 +131,13 @@ fn config_setting_text(key: ConfigKey, value: Option<&Value>, messages: &Message
             )
         }
         ConfigKey::VisualReview => review_name(messages, value != &Value::Bool(false)).to_owned(),
+        ConfigKey::UpdateMode => match value.as_str().and_then(UpdateMode::parse) {
+            Some(mode) => update_mode_name(messages, mode).to_owned(),
+            None => js_template(value),
+        },
+        ConfigKey::Switch(switch) => {
+            switch_name(switch.texts(messages), value != &Value::Bool(false)).to_owned()
+        }
     }
 }
 
@@ -290,6 +319,25 @@ pub fn settings_changes(
         }
     }
 
+    let auto_update_before = saved_auto_update(before, MARKETPLACE_NAME);
+    let auto_update_after = saved_auto_update(after, MARKETPLACE_NAME);
+
+    if auto_update_before != auto_update_after {
+        let shown = |value: Option<bool>| {
+            value.map_or(messages.not_set, |on| {
+                switch_name(&messages.auto_update, on)
+            })
+        };
+
+        changes.push(option_change(
+            context,
+            UPDATES_ICON,
+            Switch::AutoUpdate.title(messages),
+            shown(auto_update_before),
+            shown(auto_update_after),
+        ));
+    }
+
     Ok(changes)
 }
 
@@ -304,6 +352,8 @@ fn step_title(key: ConfigKey, messages: &Messages) -> (&'static str, &'static st
         ConfigKey::Inbox => (INBOX_ICON, titles.inbox),
         ConfigKey::Visuals => (VISUALS_ICON, titles.visuals),
         ConfigKey::VisualReview => (VISUALS_ICON, messages.visual_review_question),
+        ConfigKey::UpdateMode => (UPDATES_ICON, titles.update_mode),
+        ConfigKey::Switch(switch) => (UPDATES_ICON, switch.title(messages)),
     }
 }
 
@@ -397,6 +447,107 @@ mod tests {
         assert_eq!(text(json!(true), &EN_US), "with review");
         assert_eq!(text(json!("false"), &EN_US), "with review");
         assert_eq!(setting_text(VISUAL_REVIEW_KEY, None, &PT_BR), PT_BR.not_set);
+    }
+
+    #[test]
+    fn names_the_update_mode_and_the_auto_update_in_the_language_of_the_setup() {
+        assert_eq!(
+            setting_text(UPDATE_MODE_KEY, Some(&json!("unstable")), &EN_US),
+            "every new version"
+        );
+        assert_eq!(
+            setting_text(UPDATE_MODE_KEY, Some(&json!("stable")), &PT_BR),
+            "só as estáveis"
+        );
+        assert_eq!(
+            setting_text(UPDATE_MODE_KEY, Some(&json!("nightly")), &EN_US),
+            "nightly"
+        );
+        assert_eq!(
+            setting_text("autoUpdate", Some(&json!(false)), &PT_BR),
+            "desligada"
+        );
+        assert_eq!(
+            setting_text("autoUpdate", Some(&json!("false")), &EN_US),
+            "on"
+        );
+        assert_eq!(setting_text("autoUpdate", None, &EN_US), EN_US.not_set);
+    }
+
+    #[test]
+    fn names_the_notices_of_new_options_and_versions_in_the_language_of_the_setup() {
+        assert_eq!(
+            setting_text("newOptions", Some(&json!(false)), &PT_BR),
+            "desligado"
+        );
+        assert_eq!(
+            setting_text("newVersionNotice", Some(&json!(true)), &EN_US),
+            "on"
+        );
+        assert_eq!(setting_text("newOptions", None, &EN_US), EN_US.not_set);
+    }
+
+    #[test]
+    fn titles_the_update_keys_with_the_icon_of_the_updates() {
+        assert_eq!(
+            step_title(ConfigKey::UpdateMode, &EN_US),
+            (UPDATES_ICON, "Updates")
+        );
+        assert_eq!(
+            step_title(ConfigKey::Switch(Switch::AutoUpdate), &PT_BR),
+            (UPDATES_ICON, "Atualização automática")
+        );
+        assert_eq!(
+            step_title(ConfigKey::Switch(Switch::NewOptions), &EN_US),
+            (UPDATES_ICON, "New options notice")
+        );
+        assert_eq!(
+            step_title(ConfigKey::Switch(Switch::NewVersionNotice), &PT_BR),
+            (UPDATES_ICON, "Aviso de versão nova")
+        );
+    }
+
+    #[test]
+    fn describes_the_auto_update_of_the_marketplace_in_the_settings() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = |entry: Option<Value>| {
+            let marketplaces = entry.map_or_else(
+                || json!({ "other": { "autoUpdate": true } }),
+                |entry| json!({ "other": {}, "better-claude-code-telegram": entry }),
+            );
+
+            json!({ "extraKnownMarketplaces": marketplaces })
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let described = |before: Option<Value>, after: Option<Value>, messages: &Messages| {
+            let context = ChangeContext {
+                env_rule: "",
+                app_dir: folder.path(),
+                messages,
+                colorize: false,
+            };
+
+            settings_changes(&settings(before), &settings(after), &context).unwrap()
+        };
+
+        assert_eq!(
+            described(None, Some(json!({ "autoUpdate": true })), &EN_US),
+            vec!["🔄 Automatic update: not set → on"]
+        );
+        assert_eq!(
+            described(
+                Some(json!({ "autoUpdate": true })),
+                Some(json!({ "autoUpdate": false })),
+                &PT_BR
+            ),
+            vec!["🔄 Atualização automática: ligada → desligada"]
+        );
+        assert_eq!(
+            described(Some(json!({})), Some(json!({ "source": {} })), &EN_US),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

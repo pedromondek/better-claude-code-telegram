@@ -10,8 +10,10 @@ pub mod install;
 pub mod journal;
 pub mod js;
 pub mod launch;
+pub mod launcher_update;
 pub mod locale;
 pub mod messages;
+pub mod notices;
 pub mod package;
 pub mod paths;
 pub mod program;
@@ -23,6 +25,7 @@ pub mod settings;
 pub mod setup;
 pub mod setup_ask;
 pub mod setup_files;
+pub mod setup_options;
 pub mod setup_run;
 pub mod setup_telegram;
 pub mod shell_rc;
@@ -35,6 +38,7 @@ pub mod ui;
 pub mod update;
 pub mod usage_reset;
 pub mod user_path;
+pub mod version_check;
 #[cfg(windows)]
 pub mod windows;
 
@@ -76,6 +80,10 @@ where
             session_start::run_process(stdout);
             ExitCode::SUCCESS
         }
+        Ok(Command::Hook(mode)) if mode.as_deref() == Some(version_check::VERSION_CHECK_MODE) => {
+            version_check::run_process();
+            ExitCode::SUCCESS
+        }
         Ok(Command::Hook(mode)) => {
             hook::run_process(mode.as_deref(), stdout);
             ExitCode::SUCCESS
@@ -114,7 +122,7 @@ where
 
     match word.as_ref().and_then(|word| word.to_str()) {
         Some(flag) if VERSION_FLAGS.contains(&flag) => return Ok(Command::Version),
-        Some("hook") => return Ok(Command::Hook(first_word(args.next()))),
+        Some(hook::HOOK_COMMAND) => return Ok(Command::Hook(first_word(args.next()))),
         Some("statusline") => {
             return Ok(Command::Statusline(
                 args.next().is_some_and(|flag| flag == AFTER_PREVIOUS),

@@ -162,10 +162,10 @@ Each step, the commands and where everything lives are in [Setup](docs/setup/set
 - **It does not open before the setup is done.** Without the token or the pairing, it stops and says which step is missing.
 - **One Telegram instance per machine.** A second one is refused while the bot of the first is up.
 - **`/resume` inside it switches conversations** without turning Telegram off: the bot belongs to the instance, not to the conversation.
-- **`bcct release [session]`** (or `/bcct:release`) sends to Telegram right away the questions, error notices and waiting notices still waiting for the delay or held by the quiet hours; with a session id prefix, only that session's.
+- **`bcct release [session]`** (or `/bcct:release`) sends to Telegram right away the questions, error notices, waiting notices and bcct notices (new setup options, new version) still waiting for the delay or held by the quiet hours; with a session id prefix, only that session's.
 - **The status line** (when enabled) shows 📱 (Main) Telegram connected in the Telegram instance and 📱 (Secondary) Telegram connected in the others while the bot is up, Telegram connecting… right after `claude --telegram` opens, and Telegram down in red when it stops.
 - **`bcct health`** checks the install, the bot, the pairing, the token protection and the extras, and `bcct health --fix` offers to repair what it can.
-- **`bcct update [stable | beta | alpha | <version>]`** updates the plugins and the binary, showing what would change and asking before applying. The stages are explained in [Versioning](docs/versioning/versioning.md).
+- **Updates come on their own** with the setup's automatic update on (the default): Claude Code brings the new plugins when it starts, and the plugin brings the binary of the same version in the background. The `/plugin` menu of Claude Code works the same way, except on a marketplace pinned to a version tag, which only `bcct update` moves. **`bcct update [stable | beta | alpha | <version>]`** (or `/bcct:update`) updates the marketplace, the plugins and the binary at once, showing each change (`/bcct:update` shows what would change and asks before applying). The update mode decides whether only the stable versions come or every new one: see [Updates](docs/setup/setup.md#-updates), and the stages in [Versioning](docs/versioning/versioning.md).
 - **`bcct uninstall`** (or `npx @pedromondek/better-claude-code-telegram uninstall`) removes only what the setup added; `bcct uninstall <version>` removes one installed version of the binary.
 
 ## 📨 What goes to Telegram

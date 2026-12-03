@@ -19,10 +19,22 @@ import {
   createWaitingPing,
   formatWaitingPing,
   isWaitingPing,
+  type WaitingPing,
+  NOTICE_KIND,
   readPingText,
   readPingTimestamp,
   type WaitingPingChannel,
 } from "../waiting-ping.ts";
+
+interface NoticeCase {
+  name: string;
+  text: string;
+  html: string;
+}
+
+const NOTICE_CASES = JSON.parse(
+  readFileSync(join(import.meta.dirname, "fixtures", "notices.json"), "utf8"),
+) as NoticeCase[];
 
 const CHAT = "42";
 const NOW = 1_000_000;
@@ -46,6 +58,7 @@ interface SetupOptions {
   now?: number;
   messages?: () => Messages;
   fail?: boolean;
+  failWith?: Error;
   failSend?: (chatId: string, sendNumber: number) => boolean;
   chats?: string[];
   onSend?: (ping: WaitingPingChannel) => void;
@@ -88,6 +101,7 @@ function setup({
   now = NOW,
   messages,
   fail = false,
+  failWith = new Error("boom"),
   failSend = (): boolean => false,
   chats = [CHAT],
   onSend,
@@ -109,7 +123,7 @@ function setup({
         sendNumber += 1;
 
         if (fail || failSend(chatId, sendNumber)) {
-          return Promise.reject(new Error("boom"));
+          return Promise.reject(failWith);
         }
 
         onSend?.(ping);
@@ -429,7 +443,6 @@ describe("createWaitingPing", () => {
 
     expect(english.logs).toEqual([
       "ping: failed to notify the chat: Error: boom",
-      "ping: notice from [telegram] sent",
     ]);
     expect(existsSync(join(pingsDir(), "s1.json"))).toBe(false);
 
@@ -440,7 +453,6 @@ describe("createWaitingPing", () => {
 
     expect(portuguese.logs).toEqual([
       "ping: falha ao avisar no chat: Error: boom",
-      "ping: aviso de [telegram] enviado",
     ]);
   });
 
@@ -1013,5 +1025,264 @@ describe("repeated waiting notices", () => {
 
     expect(sent.length).toBe(1);
     expect(existsSync(join(pingsDir(), "s1.notice.sent"))).toBe(false);
+  });
+});
+
+describe("bcct notices", () => {
+  function writeNotice(
+    key: string,
+    { dueAt = NOW, text = NOTICE_CASES[0].text }: PingOptions = {},
+  ): void {
+    mkdirSync(pingsDir(), { recursive: true });
+    writeFileSync(
+      join(pingsDir(), `${key}.notice.json`),
+      JSON.stringify({
+        sessionId: "",
+        createdAt: dueAt,
+        dueAt,
+        text,
+        instance: null,
+        kind: NOTICE_KIND,
+      }),
+    );
+  }
+
+  function readNotice(key: string): WaitingPing {
+    return JSON.parse(
+      readFileSync(join(pingsDir(), `${key}.notice.json`)).toString(),
+    ) as WaitingPing;
+  }
+
+  it("names the notice kind the binary writes", (): void => {
+    expect(NOTICE_KIND).toBe("notice");
+  });
+
+  it("accepts the notice kind with an empty session", (): void => {
+    expect(
+      isWaitingPing({
+        sessionId: "",
+        createdAt: 0,
+        dueAt: 0,
+        text: "x",
+        kind: "notice",
+      }),
+    ).toBe(true);
+  });
+
+  it("sends the text of the notice as it is, with no waiting wording", (): void => {
+    expect(
+      formatWaitingPing(
+        { sessionId: "", createdAt: 0, dueAt: 0, text: "x", kind: "notice" },
+        EN,
+      ),
+    ).toBe("x");
+  });
+
+  it.each(NOTICE_CASES)(
+    "sends the HTML of the $name",
+    async ({ text, html }): Promise<void> => {
+      writeNotice("bcct-new-version", { text });
+      const { sent, ping } = setup();
+
+      await ping.tick();
+
+      expect(sent).toEqual([{ chatId: CHAT, text: html, parseMode: "HTML" }]);
+      expect(readdirSync(pingsDir())).toEqual([]);
+    },
+  );
+
+  it("sends it with the conversation on Telegram and keeps it on an inbound message", async (): Promise<void> => {
+    writeNotice("bcct-new-options", { dueAt: NOW + 60_000 });
+    const { ping } = setup();
+
+    ping.noteInbound();
+
+    expect(readdirSync(pingsDir()).toSorted()).toEqual([
+      "bcct-new-options.notice.json",
+      "last-inbound",
+    ]);
+
+    writeNotice("bcct-new-options");
+    writeFileSync(join(pingsDir(), "last-prompt"), String(NOW - 100));
+    const { sent, ping: later } = setup();
+
+    await later.tick();
+
+    expect(sent.map((message) => message.text)).toEqual([NOTICE_CASES[0].html]);
+  });
+
+  it("puts a notice no chat received back for a retry a minute later, and sends it once then", async (): Promise<void> => {
+    writeNotice("bcct-new-version");
+    const first = setup({ fail: true });
+
+    await first.ping.tick();
+
+    const file = join(pingsDir(), "bcct-new-version.notice.json");
+    const kept = readNotice("bcct-new-version");
+
+    expect(kept.dueAt).toBe(NOW + 60_000);
+    expect(kept.released).toBe(false);
+    expect(kept.kind).toBe(NOTICE_KIND);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+
+    const early = setup({ now: NOW + 59_000 });
+    await early.ping.tick();
+    expect(early.sent).toEqual([]);
+
+    const later = setup({ now: NOW + 60_000 });
+    await later.ping.tick();
+    await later.ping.tick();
+
+    expect(later.sent.length).toBe(1);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("waits the retry delay for a released notice that failed instead of sending it on every tick", async (): Promise<void> => {
+    writeNotice("bcct-new-version");
+    const file = join(pingsDir(), "bcct-new-version.notice.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        ...readNotice("bcct-new-version"),
+        released: true,
+      }),
+    );
+    const failing = setup({ fail: true });
+
+    await failing.ping.tick();
+    const next = setup();
+    await next.ping.tick();
+
+    expect(next.sent).toEqual([]);
+    expect(existsSync(file)).toBe(true);
+  });
+
+  it("keeps a newer notice of the same name written while the send failed", async (): Promise<void> => {
+    writeNotice("bcct-new-version");
+    const { ping } = setup({
+      failSend: (): boolean => {
+        writeNotice("bcct-new-version", { text: "newer" });
+
+        return true;
+      },
+    });
+
+    await ping.tick();
+
+    const kept = readNotice("bcct-new-version");
+
+    expect(kept.text).toBe("newer");
+    expect(kept.dueAt).toBe(NOW);
+  });
+
+  describe("when the send fails", () => {
+    const apiError = (code: number): Error =>
+      Object.assign(new Error(`Call to 'sendMessage' failed! (${code})`), {
+        ok: false,
+        error_code: code,
+      });
+
+    it.each([
+      ["a 429", apiError(429)],
+      ["a 500", apiError(500)],
+      ["a 502", apiError(502)],
+      ["a network error", new Error("Network request failed")],
+      ["a rejection with no error", null as unknown as Error],
+      [
+        "an error whose code is not a number",
+        Object.assign(new Error("Call to 'sendMessage' failed!"), {
+          error_code: null,
+        }),
+      ],
+    ])("puts the notice back after %s", async (_name, error): Promise<void> => {
+      writeNotice("bcct-new-version");
+      const { logs, ping } = setup({ fail: true, failWith: error });
+
+      await ping.tick();
+
+      expect(readNotice("bcct-new-version").dueAt).toBe(NOW + 60_000);
+      expect(logs).toEqual([
+        `ping: failed to notify the chat: ${String(error)}`,
+      ]);
+    });
+
+    it.each([
+      ["a 403", apiError(403)],
+      ["a 400", apiError(400)],
+      ["a 499", apiError(499)],
+    ])("drops the notice after %s", async (_name, error): Promise<void> => {
+      writeNotice("bcct-new-version");
+      const { logs, ping } = setup({ fail: true, failWith: error });
+
+      await ping.tick();
+
+      expect(readdirSync(pingsDir())).toEqual([]);
+      expect(logs).toEqual([
+        `ping: failed to notify the chat: ${String(error)}`,
+      ]);
+    });
+
+    it("does not put the notice back when one chat failed for a passing reason and another received it", async (): Promise<void> => {
+      writeNotice("bcct-new-version");
+      const { ping } = setup({
+        chats: ["111", "222"],
+        failWith: apiError(429),
+        failSend: (chatId) => chatId === "111",
+      });
+
+      await ping.tick();
+
+      expect(readdirSync(pingsDir())).toEqual([]);
+    });
+
+    it("keeps the notice waiting without calling the API when no chat is paired", async (): Promise<void> => {
+      writeNotice("bcct-new-version");
+      const { sent, logs, ping } = setup({ chats: [] });
+
+      await ping.tick();
+
+      expect(sent).toEqual([]);
+      expect(logs).toEqual([]);
+      expect(readNotice("bcct-new-version").dueAt).toBe(NOW + 60_000);
+    });
+
+    it("logs sent only when a chat received it", async (): Promise<void> => {
+      writeNotice("bcct-new-version");
+      const { logs, ping } = setup();
+
+      await ping.tick();
+
+      expect(logs).toEqual(["ping: notice from [telegram] sent"]);
+    });
+  });
+
+  it("does not put a delivered notice back", async (): Promise<void> => {
+    writeNotice("bcct-new-version");
+
+    await setup().ping.tick();
+
+    expect(readdirSync(pingsDir())).toEqual([]);
+  });
+
+  it("does not put a failed waiting ping back", async (): Promise<void> => {
+    writePing("s1");
+
+    await setup({ fail: true }).ping.tick();
+
+    expect(readdirSync(pingsDir())).toEqual([]);
+  });
+
+  it("sends the same notice again, without a mark", async (): Promise<void> => {
+    writeNotice("bcct-new-version");
+    await setup().ping.tick();
+    writeNotice("bcct-new-version");
+    const { sent, ping } = setup();
+
+    await ping.tick();
+
+    expect(sent.length).toBe(1);
+    expect(existsSync(join(pingsDir(), "bcct-new-version.notice.sent"))).toBe(
+      false,
+    );
   });
 });

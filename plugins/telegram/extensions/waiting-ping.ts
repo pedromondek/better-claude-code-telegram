@@ -23,7 +23,7 @@ export interface WaitingPing {
   dueAt: number;
   text: string;
   instance?: string | null;
-  kind?: typeof FAILURE_KIND;
+  kind?: WrittenKind;
   released?: boolean;
 }
 
@@ -53,19 +53,42 @@ export interface WaitingPingChannel {
 export const LAST_PROMPT_FILE = "last-prompt";
 export const LAST_INBOUND_FILE = "last-inbound";
 export const FAILURE_KIND = "failure";
+export const NOTICE_KIND = "notice";
 export const SENT_SUFFIX = ".sent";
 
+type WrittenKind = typeof FAILURE_KIND | typeof NOTICE_KIND;
+
+const WRITTEN_KINDS: ReadonlySet<string> = new Set([FAILURE_KIND, NOTICE_KIND]);
 const PING_SUFFIX = /\.json$/u;
+const NOTICE_RETRY_MS = 60_000;
+
+const RATE_LIMITED_CODE = 429;
+const SERVER_ERROR_CODE = 500;
+
+function rejectedForGood(error: unknown): boolean {
+  const code = (error as { error_code?: unknown } | null | undefined)
+    ?.error_code;
+
+  return (
+    typeof code === "number" &&
+    code !== RATE_LIMITED_CODE &&
+    code < SERVER_ERROR_CODE
+  );
+}
+
+function sentAsWritten(ping: WaitingPing): boolean {
+  return ping.kind !== undefined;
+}
 
 function followsTheConversation(ping: WaitingPing): boolean {
-  return !ping.instance && ping.kind !== FAILURE_KIND;
+  return !ping.instance && !sentAsWritten(ping);
 }
 
 export function formatWaitingPing(
   ping: WaitingPing,
   messages: Messages,
 ): string {
-  if (ping.kind === FAILURE_KIND) return ping.text;
+  if (sentAsWritten(ping)) return ping.text;
 
   const delay = formatDelay((ping.dueAt - ping.createdAt) / 60_000);
 
@@ -86,7 +109,7 @@ export function isWaitingPing(value: unknown): value is WaitingPing {
     typeof ping.dueAt === "number" &&
     typeof ping.createdAt === "number" &&
     typeof ping.text === "string" &&
-    (ping.kind === undefined || ping.kind === FAILURE_KIND) &&
+    (ping.kind === undefined || WRITTEN_KINDS.has(ping.kind)) &&
     (ping.released === undefined || typeof ping.released === "boolean")
   );
 }
@@ -166,12 +189,26 @@ export function createWaitingPing({
   }
 
   function rememberSent(name: string, ping: WaitingPing): void {
-    if (ping.kind === FAILURE_KIND) return;
+    if (sentAsWritten(ping)) return;
 
     try {
       writeFileSync(join(pingsDir, sentName(name)), ping.text, {
         mode: 0o600,
       });
+    } catch {}
+  }
+
+  function keepForRetry(name: string, ping: WaitingPing): void {
+    try {
+      writeFileSync(
+        join(pingsDir, name),
+        JSON.stringify({
+          ...ping,
+          released: false,
+          dueAt: now() + NOTICE_RETRY_MS,
+        }),
+        { mode: 0o600, flag: "wx" },
+      );
     } catch {}
   }
 
@@ -219,6 +256,7 @@ export function createWaitingPing({
       }
 
       let delivered = false;
+      let passingFailure = false;
       const chunks = toTelegramHtmlChunks(formatWaitingPing(ping, text));
 
       for (const chatId of allowedChats()) {
@@ -229,6 +267,8 @@ export function createWaitingPing({
             .sendMessage(chatId, chunk, { parse_mode: "HTML" })
             .catch((error: unknown) => {
               complete = false;
+
+              if (!rejectedForGood(error)) passingFailure = true;
               log(text.pingFailed(describeError(error)));
             });
         }
@@ -236,8 +276,15 @@ export function createWaitingPing({
         if (complete) delivered = true;
       }
 
-      if (delivered) rememberSent(name, ping);
-      log(text.pingSent(ping.instance ?? "telegram"));
+      if (delivered) {
+        rememberSent(name, ping);
+        log(text.pingSent(ping.instance ?? "telegram"));
+      } else if (
+        ping.kind === NOTICE_KIND &&
+        (passingFailure || allowedChats().length === 0)
+      ) {
+        keepForRetry(name, ping);
+      }
     }
   }
 

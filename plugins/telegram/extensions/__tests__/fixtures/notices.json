@@ -1,0 +1,75 @@
+[
+  {
+    "name": "new version in en-us with the summary and the update command",
+    "kind": "new-version",
+    "language": "en-us",
+    "version": "0.3.0",
+    "summary": [
+      "**Long sessions no longer run out of memory**: bcct reads only the end of the session.",
+      "**Update if your sessions grow large**: `bcct update`, or `/bcct:update` in Claude Code."
+    ],
+    "autoUpdate": false,
+    "text": "🆕 **New version of bcct** · 0.3.0\n> 📋 **Summary:**\n> • **Long sessions no longer run out of memory**: bcct reads only the end of the session.\n> • **Update if your sessions grow large**: `bcct update`, or `/bcct:update` in Claude Code.\n> 🔗 **Release:** https://github.com/pedromondek/better-claude-code-telegram/releases/tag/v0.3.0\n> 👉 **Update:** `bcct update`",
+    "html": "🆕 <b>New version of bcct</b> · 0.3.0\n<blockquote>📋 <b>Summary:</b>\n• <b>Long sessions no longer run out of memory</b>: bcct reads only the end of the session.\n• <b>Update if your sessions grow large</b>: <code>bcct update</code>, or <code>/bcct:update</code> in Claude Code.\n🔗 <b>Release:</b> https://github.com/pedromondek/better-claude-code-telegram/releases/tag/v0.3.0\n👉 <b>Update:</b> <code>bcct update</code></blockquote>"
+  },
+  {
+    "name": "new version in pt-br with the summary and the update command",
+    "kind": "new-version",
+    "language": "pt-br",
+    "version": "0.3.0",
+    "summary": [
+      "**Sessões longas não esgotam mais a memória**: <menos> & mais."
+    ],
+    "autoUpdate": false,
+    "text": "🆕 **Versão nova do bcct** · 0.3.0\n> 📋 **Resumo:**\n> • **Sessões longas não esgotam mais a memória**: <menos> & mais.\n> 🔗 **Release:** https://github.com/pedromondek/better-claude-code-telegram/releases/tag/v0.3.0\n> 👉 **Atualizar:** `bcct update`",
+    "html": "🆕 <b>Versão nova do bcct</b> · 0.3.0\n<blockquote>📋 <b>Resumo:</b>\n• <b>Sessões longas não esgotam mais a memória</b>: &lt;menos&gt; &amp; mais.\n🔗 <b>Release:</b> https://github.com/pedromondek/better-claude-code-telegram/releases/tag/v0.3.0\n👉 <b>Atualizar:</b> <code>bcct update</code></blockquote>"
+  },
+  {
+    "name": "new version in pt-br without the summary and with the automatic update on",
+    "kind": "new-version",
+    "language": "pt-br",
+    "version": "0.3.0-beta.1",
+    "summary": [],
+    "autoUpdate": true,
+    "text": "🆕 **Versão nova do bcct** · 0.3.0-beta.1\n> 🔗 **Release:** https://github.com/pedromondek/better-claude-code-telegram/releases/tag/v0.3.0-beta.1\n> 👉 **Atualizar:** sozinho no próximo início do Claude Code",
+    "html": "🆕 <b>Versão nova do bcct</b> · 0.3.0-beta.1\n<blockquote>🔗 <b>Release:</b> https://github.com/pedromondek/better-claude-code-telegram/releases/tag/v0.3.0-beta.1\n👉 <b>Atualizar:</b> sozinho no próximo início do Claude Code</blockquote>"
+  },
+  {
+    "name": "new version in en-us with the summary and the automatic update on",
+    "kind": "new-version",
+    "language": "en-us",
+    "version": "0.4.0",
+    "summary": ["**Faster**: less memory."],
+    "autoUpdate": true,
+    "text": "🆕 **New version of bcct** · 0.4.0\n> 📋 **Summary:**\n> • **Faster**: less memory.\n> 🔗 **Release:** https://github.com/pedromondek/better-claude-code-telegram/releases/tag/v0.4.0\n> 👉 **Update:** on its own at the next start of Claude Code",
+    "html": "🆕 <b>New version of bcct</b> · 0.4.0\n<blockquote>📋 <b>Summary:</b>\n• <b>Faster</b>: less memory.\n🔗 <b>Release:</b> https://github.com/pedromondek/better-claude-code-telegram/releases/tag/v0.4.0\n👉 <b>Update:</b> on its own at the next start of Claude Code</blockquote>"
+  },
+  {
+    "name": "new version in en-us without the summary and with the automatic update off",
+    "kind": "new-version",
+    "language": "en-us",
+    "version": "1.0.0",
+    "summary": [],
+    "autoUpdate": false,
+    "text": "🆕 **New version of bcct** · 1.0.0\n> 🔗 **Release:** https://github.com/pedromondek/better-claude-code-telegram/releases/tag/v1.0.0\n> 👉 **Update:** `bcct update`",
+    "html": "🆕 <b>New version of bcct</b> · 1.0.0\n<blockquote>🔗 <b>Release:</b> https://github.com/pedromondek/better-claude-code-telegram/releases/tag/v1.0.0\n👉 <b>Update:</b> <code>bcct update</code></blockquote>"
+  },
+  {
+    "name": "setup options without an answer in en-us",
+    "kind": "new-options",
+    "language": "en-us",
+    "binary": "0.2.0",
+    "steps": ["update-mode", "auto-update", "reminder"],
+    "text": "⚙️ **Setup options without an answer** · bcct 0.2.0\n> 📋 **Options:** Updates, Automatic update and Reminder\n> 👉 **Set them:** `bcct setup update-mode auto-update reminder` in the terminal, or `/bcct:update-mode`, `/bcct:auto-update` and `/bcct:delay reminder` in Claude Code\n> 🔕 **Stop these notices:** `bcct setup --set new-options off`",
+    "html": "⚙️ <b>Setup options without an answer</b> · bcct 0.2.0\n<blockquote>📋 <b>Options:</b> Updates, Automatic update and Reminder\n👉 <b>Set them:</b> <code>bcct setup update-mode auto-update reminder</code> in the terminal, or <code>/bcct:update-mode</code>, <code>/bcct:auto-update</code> and <code>/bcct:delay reminder</code> in Claude Code\n🔕 <b>Stop these notices:</b> <code>bcct setup --set new-options off</code></blockquote>"
+  },
+  {
+    "name": "one setup option without an answer in pt-br",
+    "kind": "new-options",
+    "language": "pt-br",
+    "binary": "0.2.0-alpha.1",
+    "steps": ["new-version-notice"],
+    "text": "⚙️ **Opções do setup sem resposta** · bcct 0.2.0-alpha.1\n> 📋 **Opções:** Aviso de versão nova\n> 👉 **Escolher:** `bcct setup new-version-notice` no terminal, ou `/bcct:new-version-notice` no Claude Code\n> 🔕 **Parar estes avisos:** `bcct setup --set new-options off`",
+    "html": "⚙️ <b>Opções do setup sem resposta</b> · bcct 0.2.0-alpha.1\n<blockquote>📋 <b>Opções:</b> Aviso de versão nova\n👉 <b>Escolher:</b> <code>bcct setup new-version-notice</code> no terminal, ou <code>/bcct:new-version-notice</code> no Claude Code\n🔕 <b>Parar estes avisos:</b> <code>bcct setup --set new-options off</code></blockquote>"
+  }
+]

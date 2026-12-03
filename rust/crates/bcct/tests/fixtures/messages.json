@@ -180,6 +180,84 @@
       { "args": ["alpha 1"], "out": "Received files kept:\n  • alpha 1" }
     ],
     "stepTitles.visuals": "Illustrations on Telegram",
+    "stepTitles.update-mode": "Updates",
+    "stepTitles.auto-update": "Automatic update",
+    "settingHints.update-mode": "stable or unstable",
+    "settingHints.auto-update": "on or off",
+    "updateModeQuestion": "Which versions should the updates bring?",
+    "updateModeLabels.0": "Stable ones only",
+    "updateModeLabels.1": "Every new version (alpha, beta, rc and stable)",
+    "updateModeNames.0": "stable ones only",
+    "updateModeNames.1": "every new version",
+    "updateModeSaved": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "Updates:\n  • alpha 1\nSaved in beta 'two'."
+      }
+    ],
+    "updateModeKept": [
+      { "args": ["alpha 1"], "out": "Updates kept:\n  • alpha 1" }
+    ],
+    "updateModeSwitch": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "The marketplace still follows alpha 1. Run 'bcct update' to move it to beta 'two'."
+      }
+    ],
+    "updateModeSwitchStable": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "The marketplace still follows alpha 1. Run 'bcct update' to move it to beta 'two'; a test version newer than the newest stable goes back to the newest stable."
+      }
+    ],
+    "autoUpdateQuestion": "Update bcct on its own when Claude Code starts?",
+    "autoUpdateLabels.0": "On",
+    "autoUpdateLabels.1": "Off (only with 'bcct update')",
+    "autoUpdateNames.0": "on",
+    "autoUpdateNames.1": "off",
+    "autoUpdateSaved": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "Automatic update:\n  • alpha 1\nSaved in beta 'two'."
+      }
+    ],
+    "autoUpdateKept": [
+      { "args": ["alpha 1"], "out": "Automatic update kept:\n  • alpha 1" }
+    ],
+    "autoUpdateApplied": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "Automatic update of the marketplace alpha 1 in beta 'two'."
+      }
+    ],
+    "healthLabels.updateMode": "Update mode",
+    "healthLabels.autoUpdate": "Automatic update",
+    "healthDetail.updateModeFollows": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "alpha 1, the marketplace follows beta 'two'"
+      }
+    ],
+    "healthDetail.updateModeDiffers": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "alpha 1, but the marketplace follows beta 'two'. Run 'bcct update'."
+      }
+    ],
+    "healthDetail.updateModeUnknown": [
+      {
+        "args": ["alpha 1"],
+        "out": "alpha 1; the ref of the marketplace could not be read"
+      }
+    ],
+    "healthDetail.autoUpdateOn": "on",
+    "healthDetail.autoUpdateOff": "off (optional). Run 'npx @pedromondek/better-claude-code-telegram auto-update'.",
+    "healthDetail.autoUpdateMissing": [
+      {
+        "args": ["alpha 1"],
+        "out": "the marketplace is not in alpha 1. Run 'npx @pedromondek/better-claude-code-telegram auto-update'."
+      }
+    ],
     "settingHints.visuals": "off, prints or video",
     "settingHints.visual-review": "on or off",
     "visualsQuestion": "They cost more tokens: Claude takes screenshots and records video.",
@@ -961,6 +1039,7 @@
     "doneAll": "Done. Open a new terminal and run 'claude --telegram'.",
     "doneReopen": "Done. Reopen 'claude --telegram' for it to apply.",
     "doneLive": "Done. It applies to the next messages, nothing to reopen.",
+    "doneNextStart": "Done. It applies from the next start of Claude Code or the next 'bcct update'.",
     "doneNewTerminal": "Done. Open a new terminal for it to apply.",
     "delaysAlreadyOff": "Delay per kind kept: off, the single delay applies to everything.",
     "questionReleased": [
@@ -999,7 +1078,13 @@
     "selfInstallHashMismatch": "The file does not match the expected hash; nothing was installed.",
     "selfInstallNotBcct": "The file did not answer as bcct; nothing was installed.",
     "selfInstallFailed": "Could not install bcct: the file or the app folder could not be read or written.",
-    "selfInstallUsage": "Usage: bcct self-install <file> --sha256 <hash> [--from npm|release|manual]",
+    "selfInstallKept": [
+      {
+        "args": ["alpha 1"],
+        "out": "bcct alpha 1 installed without switching to it: the active version changed while it was being installed."
+      }
+    ],
+    "selfInstallUsage": "Usage: bcct self-install <file> --sha256 <hash> [--from npm|release|manual] [--if-active <version>]",
     "versionInstalled": "Installed:",
     "versionActive": "active",
     "versionChannels.stable": "stable",
@@ -1080,7 +1165,22 @@
     "update.switching": [
       {
         "args": ["alpha 1", "beta 'two'"],
-        "out": "Switching channel: #alpha 1 → #beta 'two'"
+        "out": "Switching channel: alpha 1 → beta 'two'"
+      }
+    ],
+    "update.switchingTo": [
+      { "args": ["alpha 1"], "out": "Switching channel to alpha 1" }
+    ],
+    "update.modeUnstable": [
+      {
+        "args": ["alpha 1"],
+        "out": "alpha 1 is a test version, so the update mode is now unstable (every new version). To go back, run 'npx @pedromondek/better-claude-code-telegram update-mode'."
+      }
+    ],
+    "update.goingBack": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "Going back from alpha 1 to beta 'two', the newest stable, since the update mode is stable."
       }
     ],
     "update.plugins": [
@@ -1106,41 +1206,33 @@
         "out": "Would update from alpha 1 to beta 'two' (plugins and binary)."
       }
     ],
-    "update.unstableIntro": [
+    "update.checkBinary": [
       {
         "args": ["alpha 1", "beta 'two'"],
-        "out": "You are on a test version (alpha 1 beta 'two')."
+        "out": "Would update the binary from alpha 1 to beta 'two'."
       }
     ],
-    "update.newestAlpha": [
-      { "args": ["alpha 1"], "out": "Newest alpha: alpha 1" }
-    ],
-    "update.newestBeta": [
-      { "args": ["alpha 1"], "out": "Newest beta: alpha 1" }
-    ],
-    "update.newestStableOption": [
-      { "args": ["alpha 1"], "out": "Newest stable: alpha 1" }
-    ],
-    "update.theCurrent": "(the current one)",
-    "update.which": [
+    "update.checkPlugins": [
       {
         "args": ["alpha 1", "beta 'two'"],
-        "out": "Which one? (alpha 1; Enter: beta 'two'):"
+        "out": "Would update the plugins from alpha 1 to beta 'two'."
       }
     ],
-    "update.pick": [
+    "update.checkSwitch": [
       {
-        "args": ["alpha 1", "beta 'two'"],
-        "out": "Test version alpha 1. Pick with beta 'two'."
+        "args": ["#stable", "#unstable"],
+        "out": "Would switch the channel: #stable → #unstable."
       }
     ],
-    "update.pickOption": [
+    "update.checkSwitchTo": [
+      { "args": ["#stable"], "out": "Would switch the channel to #stable." }
+    ],
+    "update.checkMode": [
       {
-        "args": ["alpha 1", "beta 'two'"],
-        "out": "'bcct update alpha 1' (beta 'two')"
+        "args": ["0.3.0-beta.1"],
+        "out": "Would turn the update mode unstable, since 0.3.0-beta.1 is a test version."
       }
     ],
-    "update.or": " or ",
     "update.and": " and ",
     "update.cleanupQuestion": [
       {
@@ -1173,10 +1265,36 @@
         "out": "Plugins: alpha 1. Run 'bcct update' again."
       }
     ],
+    "update.resuming": [
+      {
+        "args": ["#unstable"],
+        "out": "Resuming the channel switch to #unstable"
+      }
+    ],
+    "update.switchResume": "The channel switch stopped halfway; run 'bcct update' again to resume it.",
+    "update.switchPending": [
+      {
+        "args": ["#unstable"],
+        "out": "A channel switch to #unstable stopped halfway. Run 'bcct update' to resume it."
+      }
+    ],
+    "update.otherScope": [
+      {
+        "args": ["a@m", "managed"],
+        "out": "Plugins: a@m is installed at the managed scope, and bcct works only at the user scope, since the bot, the token and the pairing are yours alone. Move it to the user scope and run 'bcct update' again:\n  claude plugin uninstall a@m --scope managed\n  npx @pedromondek/better-claude-code-telegram plugin\n  bcct update"
+      }
+    ],
+    "update.otherScopeIn": [
+      {
+        "args": ["a@m", "project", "/work/my project"],
+        "out": "Plugins: a@m is installed at the project scope of /work/my project, and bcct works only at the user scope, since the bot, the token and the pairing are yours alone. Move it to the user scope and run 'bcct update' again:\n  cd \"/work/my project\"\n  claude plugin uninstall a@m --scope project\n  npx @pedromondek/better-claude-code-telegram plugin\n  bcct update"
+      }
+    ],
+    "update.busy": "Another update of bcct is in progress (the background install of the plugin or another 'bcct update'). Run 'bcct update' again in a few minutes.",
     "update.pluginStayed": [
       {
-        "args": ["alpha 1", "beta 'two'"],
-        "out": "The telegram-hooks plugin stayed on alpha 1, not beta 'two'. Run 'bcct update' again."
+        "args": ["alpha 1", "beta 'two'", "gamma/3"],
+        "out": "The alpha 1 plugin stayed on beta 'two', not gamma/3. Run 'bcct update' again."
       }
     ],
     "update.onlyNewestStable": [
@@ -1438,6 +1556,87 @@
       }
     ],
     "stepTitles.visuals": "Ilustrações no Telegram",
+    "stepTitles.update-mode": "Atualizações",
+    "stepTitles.auto-update": "Atualização automática",
+    "settingHints.update-mode": "stable ou unstable",
+    "settingHints.auto-update": "on ou off",
+    "updateModeQuestion": "Quais versões as atualizações trazem?",
+    "updateModeLabels.0": "Só as estáveis",
+    "updateModeLabels.1": "Toda versão nova (alpha, beta, rc e estável)",
+    "updateModeNames.0": "só as estáveis",
+    "updateModeNames.1": "toda versão nova",
+    "updateModeSaved": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "Atualizações:\n  • alpha 1\nSalvo em beta 'two'."
+      }
+    ],
+    "updateModeKept": [
+      { "args": ["alpha 1"], "out": "Atualizações mantidas:\n  • alpha 1" }
+    ],
+    "updateModeSwitch": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "O marketplace ainda segue alpha 1. Rode 'bcct update' para passar a beta 'two'."
+      }
+    ],
+    "updateModeSwitchStable": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "O marketplace ainda segue alpha 1. Rode 'bcct update' para passar a beta 'two'; uma versão de teste mais nova que a estável mais nova volta para a estável mais nova."
+      }
+    ],
+    "autoUpdateQuestion": "Atualizar o bcct sozinho quando o Claude Code abre?",
+    "autoUpdateLabels.0": "Ligada",
+    "autoUpdateLabels.1": "Desligada (só com 'bcct update')",
+    "autoUpdateNames.0": "ligada",
+    "autoUpdateNames.1": "desligada",
+    "autoUpdateSaved": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "Atualização automática:\n  • alpha 1\nSalva em beta 'two'."
+      }
+    ],
+    "autoUpdateKept": [
+      {
+        "args": ["alpha 1"],
+        "out": "Atualização automática mantida:\n  • alpha 1"
+      }
+    ],
+    "autoUpdateApplied": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "Atualização automática do marketplace alpha 1 em beta 'two'."
+      }
+    ],
+    "healthLabels.updateMode": "Modo de atualização",
+    "healthLabels.autoUpdate": "Atualização automática",
+    "healthDetail.updateModeFollows": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "alpha 1, o marketplace segue beta 'two'"
+      }
+    ],
+    "healthDetail.updateModeDiffers": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "alpha 1, mas o marketplace segue beta 'two'. Rode 'bcct update'."
+      }
+    ],
+    "healthDetail.updateModeUnknown": [
+      {
+        "args": ["alpha 1"],
+        "out": "alpha 1; não deu para ler a ref do marketplace"
+      }
+    ],
+    "healthDetail.autoUpdateOn": "ligada",
+    "healthDetail.autoUpdateOff": "desligada (opcional). Rode 'npx @pedromondek/better-claude-code-telegram auto-update'.",
+    "healthDetail.autoUpdateMissing": [
+      {
+        "args": ["alpha 1"],
+        "out": "o marketplace não está em alpha 1. Rode 'npx @pedromondek/better-claude-code-telegram auto-update'."
+      }
+    ],
     "settingHints.visuals": "off, prints ou video",
     "settingHints.visual-review": "on ou off",
     "visualsQuestion": "Gastam mais tokens: o Claude tira prints e grava vídeo.",
@@ -2222,6 +2421,7 @@
     "doneAll": "Pronto. Abra um terminal novo e rode 'claude --telegram'.",
     "doneReopen": "Pronto. Reabra o 'claude --telegram' para valer.",
     "doneLive": "Pronto. Já vale para as próximas mensagens, sem reabrir nada.",
+    "doneNextStart": "Pronto. Vale a partir do próximo início do Claude Code ou do próximo 'bcct update'.",
     "doneNewTerminal": "Pronto. Abra um terminal novo para valer.",
     "delaysAlreadyOff": "Atraso por tipo mantido: desligado, o atraso único vale para tudo.",
     "questionReleased": [
@@ -2262,7 +2462,13 @@
     "selfInstallHashMismatch": "O arquivo não confere com o hash esperado; nada foi instalado.",
     "selfInstallNotBcct": "O arquivo não respondeu como bcct; nada foi instalado.",
     "selfInstallFailed": "Não foi possível instalar o bcct: falha ao ler ou gravar o arquivo ou a pasta do app.",
-    "selfInstallUsage": "Uso: bcct self-install <arquivo> --sha256 <hash> [--from npm|release|manual]",
+    "selfInstallKept": [
+      {
+        "args": ["alpha 1"],
+        "out": "bcct alpha 1 instalado sem passar a ser o ativo: a versão ativa mudou durante a instalação."
+      }
+    ],
+    "selfInstallUsage": "Uso: bcct self-install <arquivo> --sha256 <hash> [--from npm|release|manual] [--if-active <versão>]",
     "versionInstalled": "Instaladas:",
     "versionActive": "ativa",
     "versionChannels.stable": "estável",
@@ -2343,7 +2549,22 @@
     "update.switching": [
       {
         "args": ["alpha 1", "beta 'two'"],
-        "out": "Trocando o canal: #alpha 1 → #beta 'two'"
+        "out": "Trocando o canal: alpha 1 → beta 'two'"
+      }
+    ],
+    "update.switchingTo": [
+      { "args": ["alpha 1"], "out": "Trocando o canal para alpha 1" }
+    ],
+    "update.modeUnstable": [
+      {
+        "args": ["alpha 1"],
+        "out": "A alpha 1 é uma versão de teste, então o modo de atualização passou a instável (toda versão nova). Para voltar, rode 'npx @pedromondek/better-claude-code-telegram update-mode'."
+      }
+    ],
+    "update.goingBack": [
+      {
+        "args": ["alpha 1", "beta 'two'"],
+        "out": "Voltando da alpha 1 para a beta 'two', a estável mais nova, porque o modo de atualização é estável."
       }
     ],
     "update.plugins": [
@@ -2369,41 +2590,33 @@
         "out": "Atualizaria de alpha 1 para beta 'two' (plugins e binário)."
       }
     ],
-    "update.unstableIntro": [
+    "update.checkBinary": [
       {
         "args": ["alpha 1", "beta 'two'"],
-        "out": "Você está numa versão de teste (alpha 1 beta 'two')."
+        "out": "Atualizaria o binário de alpha 1 para beta 'two'."
       }
     ],
-    "update.newestAlpha": [
-      { "args": ["alpha 1"], "out": "Alpha mais nova: alpha 1" }
-    ],
-    "update.newestBeta": [
-      { "args": ["alpha 1"], "out": "Beta mais nova: alpha 1" }
-    ],
-    "update.newestStableOption": [
-      { "args": ["alpha 1"], "out": "Estável mais nova: alpha 1" }
-    ],
-    "update.theCurrent": "(a atual)",
-    "update.which": [
+    "update.checkPlugins": [
       {
         "args": ["alpha 1", "beta 'two'"],
-        "out": "Qual? (alpha 1; Enter: beta 'two'):"
+        "out": "Atualizaria os plugins de alpha 1 para beta 'two'."
       }
     ],
-    "update.pick": [
+    "update.checkSwitch": [
       {
-        "args": ["alpha 1", "beta 'two'"],
-        "out": "Versão de teste alpha 1. Escolha com beta 'two'."
+        "args": ["#stable", "#unstable"],
+        "out": "Trocaria o canal: #stable → #unstable."
       }
     ],
-    "update.pickOption": [
+    "update.checkSwitchTo": [
+      { "args": ["#stable"], "out": "Trocaria o canal para #stable." }
+    ],
+    "update.checkMode": [
       {
-        "args": ["alpha 1", "beta 'two'"],
-        "out": "'bcct update alpha 1' (beta 'two')"
+        "args": ["0.3.0-beta.1"],
+        "out": "Passaria o modo de atualização para instável, porque a 0.3.0-beta.1 é uma versão de teste."
       }
     ],
-    "update.or": " ou ",
     "update.and": " e ",
     "update.cleanupQuestion": [
       {
@@ -2436,10 +2649,36 @@
         "out": "Plugins: alpha 1. Rode 'bcct update' de novo."
       }
     ],
+    "update.resuming": [
+      {
+        "args": ["#unstable"],
+        "out": "Retomando a troca de canal para #unstable"
+      }
+    ],
+    "update.switchResume": "A troca de canal parou no meio; rode 'bcct update' de novo para retomá-la.",
+    "update.switchPending": [
+      {
+        "args": ["#unstable"],
+        "out": "Uma troca de canal para #unstable parou no meio. Rode 'bcct update' para retomá-la."
+      }
+    ],
+    "update.otherScope": [
+      {
+        "args": ["a@m", "managed"],
+        "out": "Plugins: o a@m está instalado no escopo managed, e o bcct só funciona no escopo de usuário, já que o bot, o token e o pareamento são só seus. Passe-o para o escopo de usuário e rode 'bcct update' de novo:\n  claude plugin uninstall a@m --scope managed\n  npx @pedromondek/better-claude-code-telegram plugin\n  bcct update"
+      }
+    ],
+    "update.otherScopeIn": [
+      {
+        "args": ["a@m", "local", "/work/my project"],
+        "out": "Plugins: o a@m está instalado no escopo local de /work/my project, e o bcct só funciona no escopo de usuário, já que o bot, o token e o pareamento são só seus. Passe-o para o escopo de usuário e rode 'bcct update' de novo:\n  cd \"/work/my project\"\n  claude plugin uninstall a@m --scope local\n  npx @pedromondek/better-claude-code-telegram plugin\n  bcct update"
+      }
+    ],
+    "update.busy": "Outra atualização do bcct está em andamento (a instalação em segundo plano do plugin ou outro 'bcct update'). Rode 'bcct update' de novo daqui a alguns minutos.",
     "update.pluginStayed": [
       {
-        "args": ["alpha 1", "beta 'two'"],
-        "out": "O plugin telegram-hooks ficou na alpha 1, não na beta 'two'. Rode 'bcct update' de novo."
+        "args": ["alpha 1", "beta 'two'", "gamma/3"],
+        "out": "O plugin alpha 1 ficou na beta 'two', não na gamma/3. Rode 'bcct update' de novo."
       }
     ],
     "update.onlyNewestStable": [

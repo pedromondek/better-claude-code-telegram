@@ -1,7 +1,258 @@
 #!/bin/sh
+REPOSITORY="pedromondek/better-claude-code-telegram"
+releases="${BETTER_CC_TELEGRAM_RELEASES_ROOT:-https://github.com/$REPOSITORY/releases/download}"
+releases=${releases%/}
+LOCK_STALE_MINUTES=10
+RETRY_MINUTES=60
+CONNECT_SECONDS=10
+DOWNLOAD_SECONDS=300
+KEPT_EXIT=3
+HOOK_COMMAND=hook
+SESSION_START=session-start
+
 app=${BETTER_CC_TELEGRAM_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/better-claude-code-telegram}
 BETTER_CC_TELEGRAM_PLUGIN_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && cd .. && pwd -P)
 export BETTER_CC_TELEGRAM_PLUGIN_DIR
+
+store="$app/bin"
+lock="$store/update.lock"
+record="$store/update.json"
+checksums="$BETTER_CC_TELEGRAM_PLUGIN_DIR/checksums.txt"
+
+plugin_version() {
+  manifest="$BETTER_CC_TELEGRAM_PLUGIN_DIR/.claude-plugin/plugin.json"
+  plugin=
+  [ -f "$manifest" ] || return 0
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+      *'"version"'*)
+        plugin=${line#*'"version"'}
+        plugin=${plugin#*'"'}
+        plugin=${plugin%%'"'*}
+        return 0
+        ;;
+    esac
+  done <"$manifest"
+}
+
+newer() {
+  LC_ALL=C awk -v left="$1" -v right="$2" '
+    function valid(version) {
+      return version ~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/
+    }
+    function numeric(word) {
+      return word ~ /^[0-9]+$/
+    }
+    function order(a, b) {
+      return a > b ? 1 : (a < b ? -1 : 0)
+    }
+    function identifier(a, b) {
+      if (numeric(a) && numeric(b)) return order(a + 0, b + 0)
+      if (numeric(a)) return -1
+      if (numeric(b)) return 1
+      return order(a "", b "")
+    }
+    function compare(a, b,    ad, bd, ap, bp, ac, bc, an, bn, i, step) {
+      ad = index(a, "-")
+      bd = index(b, "-")
+      ap = ad ? substr(a, ad + 1) : ""
+      bp = bd ? substr(b, bd + 1) : ""
+      split(ad ? substr(a, 1, ad - 1) : a, ac, ".")
+      split(bd ? substr(b, 1, bd - 1) : b, bc, ".")
+      for (i = 1; i <= 3; i++) {
+        step = order(ac[i] + 0, bc[i] + 0)
+        if (step) return step
+      }
+      if (ap == bp) return 0
+      if (ap == "") return 1
+      if (bp == "") return -1
+      an = split(ap, ac, ".")
+      bn = split(bp, bc, ".")
+      for (i = 1; i <= an && i <= bn; i++) {
+        step = identifier(ac[i], bc[i])
+        if (step) return step
+      }
+      return order(an, bn)
+    }
+    BEGIN {
+      exit (valid(left) && valid(right) && compare(left, right) > 0) ? 0 : 1
+    }'
+}
+
+platform() {
+  system="$(uname -s)"
+  machine="$(uname -m)"
+  extension=
+
+  case "$system" in
+    Linux) os=linux ;;
+    Darwin) os=darwin ;;
+    MINGW* | MSYS* | CYGWIN*) os=win32 extension=.exe ;;
+    *) return 1 ;;
+  esac
+
+  case "$machine" in
+    x86_64 | amd64) arch=x64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *) return 1 ;;
+  esac
+
+  asset="bcct-$os-$arch$extension"
+}
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum <"$1" | awk '{ print $1 }'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 <"$1" | awk '{ print $1 }'
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 <"$1" | awk '{ print $NF }'
+  else
+    return 1
+  fi
+}
+
+save() {
+  reason=
+  [ -z "${3:-}" ] || reason=",\"reason\":\"$3\""
+  printf '{"version":"%s","state":"%s"%s,"time":%s}\n' "$1" "$2" "$reason" "$(date +%s)" >"$record.$$" &&
+    mv -f "$record.$$" "$record"
+}
+
+recently_failed() {
+  saved=
+  { IFS= read -r saved <"$record"; } 2>/dev/null
+
+  case $saved in
+    *"\"version\":\"$1\",\"state\":\"failed\""*)
+      [ -n "$(find "$record" -mmin -"$RETRY_MINUTES" 2>/dev/null)" ]
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+previous_failure() {
+  saved=
+  { IFS= read -r saved <"$record"; } 2>/dev/null
+
+  case $saved in
+    *"\"version\":\"$1\",\"state\":\"failed\",\"reason\":\""*)
+      previous=${saved#*\"reason\":\"}
+      previous=${previous%%\"*}
+      ;;
+  esac
+}
+
+take_lock() {
+  mkdir "$lock" 2>/dev/null && return 0
+  window=$(($(date +%s) / (LOCK_STALE_MINUTES * 60)))
+  guard="$lock.takeover.$window"
+  mkdir "$guard" 2>/dev/null || return 1
+  prior_guard="$lock.takeover.$((window - 1))"
+  if ! mkdir "$prior_guard" 2>/dev/null; then
+    rmdir "$guard" 2>/dev/null
+    return 1
+  fi
+  taken=1
+  if [ -n "$(find "$lock" -prune -mmin +"$LOCK_STALE_MINUTES" 2>/dev/null)" ]; then
+    rm -rf "$lock"
+    mkdir "$lock" 2>/dev/null && taken=0
+  fi
+  rmdir "$guard" "$prior_guard" 2>/dev/null
+  return $taken
+}
+
+install_binary() {
+  version=$1
+  active=$2
+
+  platform || {
+    save "$version" failed platform
+    return
+  }
+
+  expected=$(awk -v version="$version" -v asset="$asset" '$1 == version && $2 == asset { print $3; exit }' "$checksums")
+  [ -n "$expected" ] || {
+    save "$version" failed checksum
+    return
+  }
+
+  url="$releases/v$version/$asset"
+  file="$lock/$asset"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --connect-timeout "$CONNECT_SECONDS" --max-time "$DOWNLOAD_SECONDS" "$url" -o "$file"
+  elif command -v wget >/dev/null 2>&1; then
+    if command -v timeout >/dev/null 2>&1; then
+      timeout "$DOWNLOAD_SECONDS" wget -q -t 1 -T "$DOWNLOAD_SECONDS" -O "$file" "$url"
+    else
+      wget -q -t 1 -T "$DOWNLOAD_SECONDS" -O "$file" "$url"
+    fi
+  else
+    save "$version" failed downloader
+    return
+  fi || {
+    save "$version" failed download
+    return
+  }
+
+  actual=$(sha256_of "$file") || {
+    save "$version" failed sha256-tool
+    return
+  }
+  [ "$actual" = "$expected" ] || {
+    save "$version" failed hash
+    return
+  }
+
+  chmod +x "$file"
+  "$file" self-install "$file" --sha256 "$expected" --from release --if-active "$active"
+  status=$?
+  if [ "$status" -eq 0 ]; then
+    save "$version" done
+  elif [ "$status" -eq "$KEPT_EXIT" ]; then
+    save "$version" kept
+  else
+    save "$version" failed self-install
+  fi
+}
+
+update_binary() {
+  [ -f "$checksums" ] || return 0
+
+  current=
+  { IFS= read -r current <"$store/current"; } 2>/dev/null
+  active=${current##*/}
+  [ -n "$active" ] || return 0
+
+  binary="$store/versions/$current/bcct"
+  [ -f "$binary" ] || binary="$binary.exe"
+  [ -f "$binary" ] && [ -x "$binary" ] || return 0
+
+  plugin_version
+  [ -n "$plugin" ] && [ "$plugin" != "$active" ] || return 0
+  newer "$plugin" "$active" || return 0
+  previous=
+  if [ "${1:-}" != "$HOOK_COMMAND" ] || [ "${2:-}" != "$SESSION_START" ]; then
+    recently_failed "$plugin" && return 0
+  else
+    previous_failure "$plugin"
+  fi
+  take_lock || return 0
+  owner=$$
+  printf '%s\n' "$owner" >"$lock/owner"
+
+  save "$plugin" running "$previous"
+  (
+    trap '' HUP INT
+    install_binary "$plugin" "$active"
+    holder=
+    { IFS= read -r holder <"$lock/owner"; } 2>/dev/null
+    [ "$holder" != "$owner" ] || rm -rf "$lock"
+  ) </dev/null >/dev/null 2>&1 &
+}
+
+update_binary "$@"
 
 for candidate in "${BETTER_CC_TELEGRAM_BIN:-}" "$app/bin/bcct"; do
   if [ -n "$candidate" ] && [ -f "$candidate" ] && [ -x "$candidate" ]; then

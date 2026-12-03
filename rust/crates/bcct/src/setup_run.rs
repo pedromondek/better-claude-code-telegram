@@ -13,12 +13,13 @@ use serde_json::{Map, Number, Value, json};
 use crate::browser::{Platform, playwright_chromium, read_dir_names};
 use crate::changes::{
     ChangeContext, DELAY_ICON, INBOX_ICON, LANGUAGE_ICON, PLUGIN_ICON, QUIET_HOURS_ICON,
-    REMINDER_ICON, STATUSLINE_ICON, TRANSCRIPTION_ICON, VISUALS_ICON, describe_changes,
-    quiet_hours_text,
+    REMINDER_ICON, STATUSLINE_ICON, TRANSCRIPTION_ICON, UPDATES_ICON, VISUALS_ICON,
+    describe_changes, quiet_hours_text,
 };
 use crate::config::{
-    DEFAULT_DELAY_MINUTES, DEFAULT_REMINDER_MINUTES, DelayKind, Visuals, has_per_kind_delays,
-    kind_minutes, read_config, read_visuals,
+    DEFAULT_DELAY_MINUTES, DEFAULT_REMINDER_MINUTES, DelayKind, Switch, UPDATE_MODE_KEY,
+    UpdateMode, Visuals, has_per_kind_delays, kind_minutes, read_auto_update, read_config,
+    read_switch, read_update_mode, read_visuals,
 };
 use crate::files::{FileFailure, create_private_dir, read_json, write_private};
 use crate::health::{self, Screen};
@@ -32,6 +33,8 @@ use crate::journal::{Change, ChangeKind, Journal, UndoAction};
 use crate::js::{join_path, js_length, js_string, js_trim, js_truthy, stringify_pretty};
 use crate::locale::Locale;
 use crate::messages::{Messages, messages_for};
+use crate::notices::{NOTICES_FILE, drop_queued, forget_told, notice_file, queued_notice_of};
+use crate::package::SKILL_PREFIX;
 use crate::paths::PREVIOUS_STATUSLINE_FILE;
 use crate::prompt::ask_hidden;
 use crate::prompt::{
@@ -47,15 +50,17 @@ use crate::setup::{
 use crate::setup_ask::{
     DelayPick, QuietRange, ask_delay, ask_inbox, ask_installed_commands, ask_language,
     ask_our_statusline, ask_pairing_choice, ask_quiet_hours, ask_reminder, ask_remove_models,
-    ask_statusline_choice, ask_transcription, ask_visuals, kinds_summary, parse_delay_minutes,
-    parse_kinds, parse_locale, parse_quiet_hours, parse_visual_mode, parse_visual_review,
-    quiet_answer, saved_kinds, single_delay, statusline_example,
+    ask_statusline_choice, ask_switch, ask_transcription, ask_update_mode, ask_visuals,
+    kinds_summary, parse_delay_minutes, parse_kinds, parse_locale, parse_quiet_hours, parse_switch,
+    parse_update_mode, parse_visual_mode, parse_visual_review, quiet_answer, saved_kinds,
+    single_delay, statusline_example,
 };
 use crate::setup_files::{
     CUSTOMIZED_KEY, ConfigError, Printer, SetupFiles, StatuslineChoice, apply_statusline,
     current_inbox_days, ensure_env_denied, remove_config_key, remove_our_settings,
-    statusline_custom_left, update_config,
+    statusline_custom_left, switch_name, update_config, update_mode_name,
 };
+use crate::setup_options::{pending_terminal, settable_steps};
 use crate::setup_telegram::{
     self, PairingChoice, Prompts, TelegramSetup, Tracks, ensure_pairing, ensure_token,
     groups_warning, load_saved_bot, random_bytes,
@@ -65,7 +70,10 @@ use crate::signals;
 use crate::spinner::{Pending, Terminal, pending, spin_on_stdout};
 use crate::telegram::{Interruption, abortable_post_json, api_root};
 use crate::ui::{fail, note, question, should_colorize, step_heading, success, warn};
+use crate::update::{registered_source, shown_source};
 use crate::user_path::{PathChange, UserPath, add_folder, remove_folder};
+
+mod auto_update;
 
 const OK: u8 = 0;
 const FAILURE: u8 = 1;
@@ -78,18 +86,7 @@ const PAIRING_ICON: &str = "🔗";
 const PATH_ICON: &str = "💻";
 const DELAYS_KEY: &str = "delays";
 pub const SET_FLAG: &str = "--set";
-const SETTABLE_STEPS: [&str; 10] = [
-    "language",
-    "delay",
-    "delays",
-    "reminder",
-    "quiet-hours",
-    "transcription",
-    "inbox",
-    "visuals",
-    "visual-review",
-    "statusline",
-];
+pub const PENDING_FLAG: &str = "--pending";
 const STATUSLINE_CHOICES: [(&str, StatuslineChoice); 5] = [
     ("on", StatuslineChoice::On),
     ("after", StatuslineChoice::After),
@@ -103,6 +100,10 @@ const KEEP_INDEX: usize = 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     Language,
+    UpdateMode,
+    AutoUpdate,
+    NewOptions,
+    NewVersionNotice,
     Plugin,
     Token,
     Pairing,
@@ -117,8 +118,12 @@ pub enum Section {
     Health,
 }
 
-pub const SETUP_SECTIONS: [Section; 12] = [
+pub const SETUP_SECTIONS: [Section; 16] = [
     Section::Language,
+    Section::UpdateMode,
+    Section::AutoUpdate,
+    Section::NewOptions,
+    Section::NewVersionNotice,
     Section::Plugin,
     Section::Token,
     Section::Pairing,
@@ -137,6 +142,10 @@ impl Section {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Language => "language",
+            Self::UpdateMode => "update-mode",
+            Self::AutoUpdate => "auto-update",
+            Self::NewOptions => "new-options",
+            Self::NewVersionNotice => "new-version-notice",
             Self::Plugin => "plugin",
             Self::Token => "token",
             Self::Pairing => "pairing",
@@ -152,11 +161,24 @@ impl Section {
         }
     }
 
-    fn heading(self, messages: &Messages) -> (&'static str, &'static str) {
+    #[must_use]
+    pub fn skill(self) -> String {
+        match self {
+            Self::Reminder => format!("{}{} {}", SKILL_PREFIX, Self::Delay.as_str(), self.as_str()),
+            _ => format!("{SKILL_PREFIX}{}", self.as_str()),
+        }
+    }
+
+    #[must_use]
+    pub fn heading(self, messages: &Messages) -> (&'static str, &'static str) {
         let titles = &messages.step_titles;
 
         match self {
             Self::Language => (LANGUAGE_ICON, titles.language),
+            Self::UpdateMode => (UPDATES_ICON, titles.update_mode),
+            Self::AutoUpdate => (UPDATES_ICON, titles.auto_update),
+            Self::NewOptions => (UPDATES_ICON, titles.new_options),
+            Self::NewVersionNotice => (UPDATES_ICON, titles.new_version_notice),
             Self::Plugin => (PLUGIN_ICON, titles.plugin),
             Self::Token => (TOKEN_ICON, titles.token),
             Self::Pairing => (PAIRING_ICON, titles.pairing),
@@ -504,7 +526,6 @@ struct Setup<'a> {
     var: &'a dyn Fn(&str) -> Option<OsString>,
     home: PathBuf,
     home_text: String,
-    marketplace: String,
     shell: Option<String>,
     macos: bool,
     flags: bool,
@@ -537,7 +558,6 @@ impl<'a> Setup<'a> {
         Self {
             var,
             home_text: home.to_string_lossy().into_owned(),
-            marketplace: marketplace_source(env!("CARGO_PKG_VERSION")),
             shell: var("SHELL").map(|shell| shell.to_string_lossy().into_owned()),
             macos: cfg!(target_os = "macos"),
             flags: !cfg!(windows) && !filled("WSL_DISTRO_NAME") && !filled("WT_SESSION"),
@@ -605,10 +625,11 @@ impl<'a> Setup<'a> {
 
         let var = self.var;
         let home = &self.home;
+        let marketplace = marketplace_source(read_update_mode(&read_config(&self.paths.app_dir)));
         let machine = install::Machine {
             home: &self.home,
             app_dir: &self.paths.app_dir,
-            marketplace: &self.marketplace,
+            marketplace: &marketplace,
             hf_cache: &self.hf_cache,
             settings_file: &self.paths.settings_file,
             shell: self.shell.as_deref(),
@@ -715,6 +736,127 @@ impl<'a> Setup<'a> {
                 name,
                 &config_file.to_string_lossy(),
             ));
+
+        Ok(())
+    }
+
+    fn marketplace_listing(&self) -> String {
+        if self.system.has_command("claude") {
+            self.system
+                .claude_output(&["plugin", "marketplace", "list", "--json"])
+        } else {
+            String::new()
+        }
+    }
+
+    fn ensure_update_mode(
+        &mut self,
+        messages: &'static Messages,
+        ask: &mut dyn Prompter,
+    ) -> Result<(), Stop> {
+        let config = read_config(&self.paths.app_dir);
+
+        self.ready()?;
+
+        let mode = ask_update_mode(
+            read_update_mode(&config),
+            config.contains_key(UPDATE_MODE_KEY),
+            messages,
+            ask,
+        )?;
+
+        self.save_update_mode(mode, messages)
+    }
+
+    fn save_update_mode(&mut self, mode: UpdateMode, messages: &Messages) -> Result<(), Stop> {
+        if !self.kept_setting(Kept::UpdateMode(mode), messages) {
+            let config_file = self.save_setting(UPDATE_MODE_KEY, json!(mode.key()), messages)?;
+
+            self.output
+                .printer(messages)
+                .success(&(messages.update_mode_saved)(
+                    update_mode_name(messages, mode),
+                    &config_file.to_string_lossy(),
+                ));
+        }
+
+        let wanted = marketplace_source(mode);
+
+        if let Some(registered) = registered_source(&self.marketplace_listing())
+            && registered != wanted
+        {
+            let switch = match mode {
+                UpdateMode::Stable => messages.update_mode_switch_stable,
+                UpdateMode::Unstable => messages.update_mode_switch,
+            };
+
+            self.output
+                .printer(messages)
+                .warn(&switch(&shown_source(&registered), &shown_source(&wanted)));
+        }
+
+        Ok(())
+    }
+
+    fn ensure_switch(
+        &mut self,
+        switch: Switch,
+        messages: &'static Messages,
+        ask: &mut dyn Prompter,
+    ) -> Result<(), Stop> {
+        let config = read_config(&self.paths.app_dir);
+
+        self.ready()?;
+
+        let on = ask_switch(
+            switch,
+            read_switch(&config, switch),
+            config.contains_key(switch.key()),
+            messages,
+            ask,
+        )?;
+
+        self.save_switch(switch, on, messages)
+    }
+
+    fn save_switch(&mut self, switch: Switch, on: bool, messages: &Messages) -> Result<(), Stop> {
+        if !self.kept_setting(Kept::Switch(switch, on), messages) {
+            let texts = switch.texts(messages);
+            let config_file = self.save_setting(switch.key(), Value::Bool(on), messages)?;
+
+            self.output.printer(messages).success(&(texts.saved)(
+                switch_name(texts, on),
+                &config_file.to_string_lossy(),
+            ));
+        }
+
+        if switch == Switch::AutoUpdate {
+            self.sync_auto_update(on, messages)?;
+        }
+
+        if let Some(notice) = queued_notice_of(switch).filter(|_| !on) {
+            let file = notice_file(&self.paths.app_dir, notice);
+            let state_file = self.paths.app_dir.join(NOTICES_FILE);
+            let queued = file.exists();
+            let not_removed =
+                |_| Stop::Failed(FileFailure::NotRemoved(file.clone()).message(messages));
+            let not_saved =
+                |_| Stop::Failed(FileFailure::NotSaved(state_file.clone()).message(messages));
+
+            if queued {
+                self.journal.track_file(&file).map_err(not_removed)?;
+            }
+
+            if queued && state_file.exists() {
+                self.journal.track_file(&state_file).map_err(not_saved)?;
+            }
+
+            drop_queued(&self.paths.app_dir, notice).map_err(not_removed)?;
+
+            if queued {
+                forget_told(&self.paths.app_dir, notice).map_err(not_saved)?;
+            }
+        }
 
         Ok(())
     }
@@ -1105,6 +1247,20 @@ impl<'a> Setup<'a> {
 
         let messages = self.messages();
 
+        if self.begin(Section::UpdateMode, &steps, messages) {
+            self.ensure_update_mode(messages, ask)?;
+        }
+
+        for (section, switch) in [
+            (Section::AutoUpdate, Switch::AutoUpdate),
+            (Section::NewOptions, Switch::NewOptions),
+            (Section::NewVersionNotice, Switch::NewVersionNotice),
+        ] {
+            if self.begin(section, &steps, messages) {
+                self.ensure_switch(switch, messages, ask)?;
+            }
+        }
+
         if self.begin(Section::Plugin, &steps, messages) {
             self.plugin_step(messages, ask)?;
         }
@@ -1159,12 +1315,22 @@ impl<'a> Setup<'a> {
         ]
         .iter()
         .any(|section| sections.contains(section));
+        let applies_at_start = [
+            Section::UpdateMode,
+            Section::AutoUpdate,
+            Section::NewOptions,
+            Section::NewVersionNotice,
+        ]
+        .iter()
+        .any(|section| sections.contains(section));
         let done = if runs_all {
             messages.done_all
         } else if needs_reopen {
             messages.done_reopen
         } else if sections.contains(&Section::Path) {
             messages.done_new_terminal
+        } else if applies_at_start {
+            messages.done_next_start
         } else {
             messages.done_live
         };
@@ -1199,6 +1365,9 @@ impl<'a> Setup<'a> {
 
         self.installing(messages, ask, |install| install.ensure_plugins(&choice))?;
 
+        let auto_update = read_auto_update(&read_config(&self.paths.app_dir));
+
+        self.sync_auto_update(auto_update, messages)?;
         self.install_shell(messages)
     }
 
@@ -1317,21 +1486,32 @@ impl<'a> Setup<'a> {
         messages: &'static Messages,
         ask: &mut dyn Prompter,
     ) -> Result<(), Stop> {
-        if !SETTABLE_STEPS.contains(&step) {
+        if !settable_steps().any(|settable| settable == step) {
             return Err(Stop::Failed((messages.not_settable)(
                 step,
-                &SETTABLE_STEPS.join(", "),
+                &settable_steps().collect::<Vec<_>>().join(", "),
             )));
         }
 
         let invalid = |hint: &str| Stop::Failed((messages.invalid_setting)(step, value, hint));
         let hints = messages.setting_hints;
 
+        if let Some(switch) = Switch::ALL.into_iter().find(|switch| switch.step() == step) {
+            let on = parse_switch(value).ok_or_else(|| invalid(switch.hint(messages)))?;
+
+            return self.save_switch(switch, on, messages);
+        }
+
         match step {
             "language" => {
                 let language = parse_locale(value).ok_or_else(|| invalid(hints.language))?;
 
                 self.save_language(language)
+            }
+            "update-mode" => {
+                let mode = parse_update_mode(value).ok_or_else(|| invalid(hints.update_mode))?;
+
+                self.save_update_mode(mode, messages)
             }
             "delay" => {
                 let minutes = parse_delay_minutes(value).ok_or_else(|| invalid(hints.delay))?;
@@ -1751,6 +1931,16 @@ impl<'a> Setup<'a> {
         }
     }
 
+    fn pending(&mut self) -> u8 {
+        let config = read_config(&self.paths.app_dir);
+
+        if let Some(text) = pending_terminal(&config, self.messages()) {
+            self.output.line(&text);
+        }
+
+        self.finish(OK)
+    }
+
     fn show(&mut self) -> u8 {
         let state = current_state(&self.paths, self.var);
 
@@ -1803,6 +1993,10 @@ pub fn current_state(paths: &SetupPaths, var: &dyn Fn(&str) -> Option<OsString>)
 
     json!({
         "language": setup_locale(&paths.app_dir, var).as_str(),
+        "updateMode": read_update_mode(&config).key(),
+        "autoUpdate": read_auto_update(&config),
+        "newOptions": read_switch(&config, Switch::NewOptions),
+        "newVersionNotice": read_switch(&config, Switch::NewVersionNotice),
         "delayMinutes": number(delay_minutes),
         "delays": delays,
         "reminder": number(reminder),
@@ -1842,6 +2036,7 @@ pub fn run_process(args: &[OsString], stdout: &mut dyn Write, stderr: &mut dyn W
         }
         Some("--mark-launch") => setup.mark_launch(),
         Some("--show") => setup.show(),
+        Some(PENDING_FLAG) => setup.pending(),
         first => {
             let mut terminal = create_prompter(&var);
 
@@ -1910,6 +2105,175 @@ mod tests {
         assert!(setup.paths.settings_file.starts_with(folder.path()));
         assert!(setup.hf_cache.starts_with(folder.path()));
         assert_eq!(setup.system.path(), None);
+    }
+
+    #[test]
+    fn brings_back_the_queued_notice_of_a_notice_turned_off_when_undone() {
+        let folder = tempfile::tempdir().unwrap();
+        let var = |_: &str| None::<OsString>;
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let queued_text = r#"{"text":"🆕 0.2.0"}"#;
+        let state_text = r#"{"versionTold":["0.2.0"],"versionQueued":"0.2.0"}"#;
+        let (code, queued, config_file, state_file) = {
+            let mut setup = sandboxed(&var, folder.path(), &mut out, &mut err);
+            let queued = notice_file(&setup.paths.app_dir, crate::notices::NEW_VERSION_NOTICE);
+            let config_file = setup.paths.app_dir.join(crate::paths::CONFIG_FILE);
+            let state_file = setup.paths.app_dir.join(crate::notices::NOTICES_FILE);
+            let mut ask = FakePrompter::new(true).with_replies([
+                Reply::Choose(1),
+                Reply::Cancel,
+                Reply::Choose(1),
+                Reply::Choose(0),
+                Reply::End,
+            ]);
+
+            std::fs::create_dir_all(queued.parent().unwrap()).unwrap();
+            std::fs::write(&queued, queued_text).unwrap();
+            std::fs::write(&state_file, state_text).unwrap();
+
+            let code = setup.run_interactive(
+                &["new-version-notice".to_owned(), "delay".to_owned()],
+                &mut ask,
+            );
+
+            (code, queued, config_file, state_file)
+        };
+
+        assert_eq!(code, INTERRUPTED, "{}", String::from_utf8_lossy(&err));
+        assert_eq!(std::fs::read_to_string(&queued).unwrap(), queued_text);
+        assert_eq!(std::fs::read_to_string(&state_file).unwrap(), state_text);
+        assert!(!config_file.exists());
+    }
+
+    #[test]
+    fn leaves_the_told_state_out_of_the_journal_when_no_notice_was_queued() {
+        let folder = tempfile::tempdir().unwrap();
+        let var = |_: &str| None::<OsString>;
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut setup = sandboxed(&var, folder.path(), &mut out, &mut err);
+        let state_file = setup.paths.app_dir.join(crate::notices::NOTICES_FILE);
+        let state_text = r#"{"versionTold":["0.2.0"]}"#;
+        let mut ask = FakePrompter::new(false).with_replies([Reply::End]);
+
+        std::fs::create_dir_all(&setup.paths.app_dir).unwrap();
+        std::fs::write(&state_file, state_text).unwrap();
+
+        assert_eq!(setup.run_set("new-version-notice", "off", &mut ask), OK);
+        assert!(
+            setup
+                .journal
+                .changes()
+                .iter()
+                .all(|change| change.target != state_file.to_string_lossy())
+        );
+        assert_eq!(std::fs::read_to_string(&state_file).unwrap(), state_text);
+    }
+
+    fn turned_off_and_on(setup: &mut Setup<'_>, step: &str) {
+        let mut ask = FakePrompter::new(false).with_replies([Reply::End]);
+
+        assert_eq!(setup.run_set(step, "off", &mut ask), OK);
+        assert_eq!(setup.run_set(step, "on", &mut ask), OK);
+    }
+
+    #[test]
+    fn tells_again_the_queued_version_of_a_notice_turned_off_and_on() {
+        let folder = tempfile::tempdir().unwrap();
+        let var = |_: &str| None::<OsString>;
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut setup = sandboxed(&var, folder.path(), &mut out, &mut err);
+        let app = setup.paths.app_dir.clone();
+        let get = |url: &str| {
+            if url.contains("/dist-tags") {
+                Ok((200, br#"{"latest": "0.2.0"}"#.to_vec()))
+            } else {
+                Ok((404, Vec::new()))
+            }
+        };
+        let checked = || {
+            crate::version_check::check(&crate::version_check::Check {
+                app_dir: &app,
+                running: "0.1.1",
+                get: &get,
+                npm_root: "http://npm",
+                api_root: "http://api",
+                now: 5_000,
+            })
+        };
+        let told = |state: Map<String, Value>| {
+            (
+                state.get(crate::version_check::TOLD_KEY).cloned(),
+                state.get(crate::version_check::QUEUED_KEY).cloned(),
+            )
+        };
+
+        crate::notices::save_state(
+            &app,
+            Map::from_iter([(crate::version_check::TOLD_KEY.to_owned(), json!(["0.1.9"]))]),
+        )
+        .unwrap();
+
+        assert_eq!(checked(), Ok(Some("0.2.0".to_owned())));
+
+        turned_off_and_on(&mut setup, "new-version-notice");
+
+        assert_eq!(
+            told(crate::notices::read_state(&app)),
+            (Some(json!(["0.1.9"])), None)
+        );
+        assert_eq!(checked(), Ok(Some("0.2.0".to_owned())));
+        assert_eq!(checked(), Ok(None));
+    }
+
+    #[test]
+    fn tells_again_the_new_options_of_a_notice_turned_off_and_on() {
+        let folder = tempfile::tempdir().unwrap();
+        let var = |_: &str| None::<OsString>;
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut setup = sandboxed(&var, folder.path(), &mut out, &mut err);
+        let app = setup.paths.app_dir.clone();
+        let messages = messages_for(Locale::EnUs);
+        let pending = || {
+            crate::session_start::pending_notice(&app, "0.2.0", &read_config(&app), messages, 5_000)
+        };
+
+        assert!(pending().is_some());
+        assert!(pending().is_none());
+
+        turned_off_and_on(&mut setup, "new-options");
+
+        assert!(pending().is_some());
+        assert!(notice_file(&app, crate::notices::NEW_OPTIONS_NOTICE).is_file());
+    }
+
+    #[test]
+    fn stops_turning_a_notice_off_when_the_told_state_cannot_be_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let var = |_: &str| None::<OsString>;
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let (code, queued, state_file) = {
+            let mut setup = sandboxed(&var, folder.path(), &mut out, &mut err);
+            let app = setup.paths.app_dir.clone();
+            let state_file = app.join(NOTICES_FILE);
+            let mut ask = FakePrompter::new(false).with_replies([Reply::End]);
+
+            crate::notices::send_to_telegram(&app, crate::notices::NEW_VERSION_NOTICE, "x", 1)
+                .unwrap();
+            std::fs::create_dir_all(state_file.join("inside")).unwrap();
+
+            (
+                setup.run_set("new-version-notice", "off", &mut ask),
+                notice_file(&app, crate::notices::NEW_VERSION_NOTICE),
+                state_file,
+            )
+        };
+
+        assert_eq!(code, FAILURE);
+        assert_eq!(
+            String::from_utf8_lossy(&err),
+            format!("✘ Could not save {}.\n", state_file.display())
+        );
+        assert!(queued.is_file());
     }
 
     fn launcher_folder(setup: &Setup<'_>) -> String {
@@ -2251,6 +2615,537 @@ mod tests {
             .unwrap_or(Value::Null);
 
         (result, String::from_utf8(out).unwrap(), saved)
+    }
+
+    #[cfg(unix)]
+    mod update_settings {
+        use super::*;
+
+        struct UpdateWorld {
+            folder: tempfile::TempDir,
+            registered: Option<&'static str>,
+            settings: Option<Value>,
+            config: Option<Value>,
+        }
+
+        struct UpdateOutcome {
+            result: Result<(), Stop>,
+            out: String,
+            config: Value,
+            settings: Value,
+        }
+
+        const OUR_REPO: &str = "pedromondek/better-claude-code-telegram";
+
+        impl UpdateWorld {
+            fn new(registered: Option<&'static str>) -> Self {
+                Self {
+                    folder: tempfile::tempdir().unwrap(),
+                    registered,
+                    settings: None,
+                    config: None,
+                }
+            }
+
+            fn system(&self) -> System {
+                use std::os::unix::fs::PermissionsExt;
+
+                let bin = self.folder.path().join("bin");
+                let listed = self.registered.map_or_else(
+                    || "[]".to_owned(),
+                    |reference| {
+                        json!([{
+                            "name": "better-claude-code-telegram",
+                            "source": "github",
+                            "repo": OUR_REPO,
+                            "ref": reference
+                        }])
+                        .to_string()
+                    },
+                );
+
+                std::fs::create_dir_all(&bin).unwrap();
+                std::fs::write(bin.join("listed.json"), listed).unwrap();
+                std::fs::write(
+                bin.join("claude"),
+                format!(
+                    "#!/bin/sh\n[ \"$*\" = 'plugin marketplace list --json' ] && cat '{}'\nexit 0\n",
+                    bin.join("listed.json").display()
+                ),
+            )
+            .unwrap();
+                std::fs::set_permissions(
+                    bin.join("claude"),
+                    std::fs::Permissions::from_mode(0o755),
+                )
+                .unwrap();
+
+                for tool in ["sh", "cat"] {
+                    std::os::unix::fs::symlink(format!("/bin/{tool}"), bin.join(tool)).unwrap();
+                }
+
+                System::new(vec![(OsString::from("PATH"), bin.into_os_string())])
+            }
+
+            fn read(path: &Path) -> Value {
+                std::fs::read_to_string(path)
+                    .ok()
+                    .and_then(|text| serde_json::from_str(&text).ok())
+                    .unwrap_or(Value::Null)
+            }
+
+            fn run(&self, work: impl FnOnce(&mut Setup<'_>) -> Result<(), Stop>) -> UpdateOutcome {
+                let var = |_: &str| None::<OsString>;
+                let (mut out, mut err) = (Vec::new(), Vec::new());
+                let (result, config_file, settings_file) = {
+                    let mut setup = Setup::new(
+                        &var,
+                        self.folder.path().to_path_buf(),
+                        self.system(),
+                        &mut out,
+                        &mut err,
+                    );
+                    let config_file = setup.paths.app_dir.join(crate::paths::CONFIG_FILE);
+                    let settings_file = setup.paths.settings_file.clone();
+
+                    if let Some(config) = &self.config {
+                        std::fs::create_dir_all(&setup.paths.app_dir).unwrap();
+                        std::fs::write(&config_file, config.to_string()).unwrap();
+                    }
+
+                    if let Some(settings) = &self.settings {
+                        std::fs::create_dir_all(settings_file.parent().unwrap()).unwrap();
+                        std::fs::write(&settings_file, settings.to_string()).unwrap();
+                    }
+
+                    (work(&mut setup), config_file, settings_file)
+                };
+
+                UpdateOutcome {
+                    result,
+                    out: String::from_utf8(out).unwrap(),
+                    config: Self::read(&config_file),
+                    settings: Self::read(&settings_file),
+                }
+            }
+
+            fn set(&self, step: &str, value: &str) -> UpdateOutcome {
+                self.run(|setup| {
+                    setup.apply_setting(
+                        step,
+                        value,
+                        messages_for(Locale::EnUs),
+                        &mut FakePrompter::new(false),
+                    )
+                })
+            }
+        }
+
+        #[test]
+        fn saves_the_unstable_mode_and_says_to_move_the_marketplace_with_the_update() {
+            let world = UpdateWorld::new(Some("stable"));
+            let outcome = world.set("update-mode", " Unstable ");
+
+            assert!(outcome.result.is_ok(), "{:?}", outcome.result);
+            assert!(
+                outcome
+                    .out
+                    .starts_with("✔ Updates:\n  • every new version\nSaved in "),
+                "{}",
+                outcome.out
+            );
+            assert!(
+            outcome.out.ends_with(
+                "⚠ The marketplace still follows #stable. Run 'bcct update' to move it to #unstable.\n"
+            ),
+            "{}",
+            outcome.out
+        );
+            assert_eq!(outcome.config, json!({"updateMode": "unstable"}));
+        }
+
+        #[test]
+        fn keeps_the_mode_without_a_warning_when_the_marketplace_already_follows_it() {
+            let mut world = UpdateWorld::new(Some("unstable"));
+            world.config = Some(json!({"updateMode": "unstable"}));
+
+            let outcome = world.set("update-mode", "unstable");
+
+            assert!(outcome.result.is_ok());
+            assert_eq!(outcome.out, "○ Updates kept:\n  • every new version\n");
+        }
+
+        #[test]
+        fn warns_that_a_newer_test_version_goes_back_even_when_the_stable_mode_is_kept() {
+            let mut world = UpdateWorld::new(Some("v0.2.0-beta.1"));
+            world.config = Some(json!({"updateMode": "stable"}));
+
+            let outcome = world.set("update-mode", "stable");
+
+            assert_eq!(
+                outcome.out,
+                "○ Updates kept:\n  • stable ones only\n⚠ The marketplace still follows #v0.2.0-beta.1. Run 'bcct update' to move it to #stable; a test version newer than the newest stable goes back to the newest stable.\n"
+            );
+        }
+
+        #[test]
+        fn saves_the_mode_without_a_warning_when_no_marketplace_is_registered() {
+            let outcome = UpdateWorld::new(None).set("update-mode", "stable");
+
+            assert!(outcome.result.is_ok());
+            assert!(!outcome.out.contains('⚠'), "{}", outcome.out);
+            assert_eq!(outcome.config, json!({"updateMode": "stable"}));
+        }
+
+        #[test]
+        fn refuses_an_unknown_update_mode_or_auto_update_and_changes_nothing() {
+            for (step, value, hint) in [
+                ("update-mode", "beta", "stable or unstable"),
+                ("auto-update", "maybe", "on or off"),
+            ] {
+                let outcome = UpdateWorld::new(Some("stable")).set(step, value);
+
+                assert!(
+                    matches!(&outcome.result, Err(Stop::Failed(text)) if text.contains(&format!("--set {step}")) && text.contains(hint)),
+                    "{step}: {:?}",
+                    outcome.result
+                );
+                assert_eq!(outcome.config, Value::Null, "{step}");
+                assert_eq!(outcome.settings, Value::Null, "{step}");
+            }
+        }
+
+        #[test]
+        fn turns_the_auto_update_off_on_our_marketplace_in_the_settings() {
+            let mut world = UpdateWorld::new(Some("stable"));
+            world.settings = Some(json!({
+                "model": "opus",
+                "extraKnownMarketplaces": {
+                    "other": { "source": { "source": "github", "repo": "o/x" } },
+                    "better-claude-code-telegram": { "source": { "source": "github" }, "autoUpdate": true }
+                }
+            }));
+
+            let outcome = world.set("auto-update", "off");
+
+            assert!(outcome.result.is_ok(), "{:?}", outcome.result);
+            assert!(
+                outcome
+                    .out
+                    .starts_with("✔ Automatic update:\n  • off\nSaved in "),
+                "{}",
+                outcome.out
+            );
+            assert!(
+                outcome
+                    .out
+                    .contains("✔ Automatic update of the marketplace off in "),
+                "{}",
+                outcome.out
+            );
+            assert_eq!(outcome.config, json!({"autoUpdate": false}));
+            assert_eq!(
+                outcome.settings,
+                json!({
+                    "model": "opus",
+                    "extraKnownMarketplaces": {
+                        "other": { "source": { "source": "github", "repo": "o/x" } },
+                        "better-claude-code-telegram": { "source": { "source": "github" }, "autoUpdate": false }
+                    }
+                })
+            );
+        }
+
+        #[test]
+        fn declares_our_registered_marketplace_in_the_settings_when_the_entry_is_missing() {
+            let outcome = UpdateWorld::new(Some("unstable")).set("auto-update", "on");
+
+            assert!(outcome.result.is_ok(), "{:?}", outcome.result);
+            assert_eq!(
+                outcome.settings,
+                json!({
+                    "extraKnownMarketplaces": {
+                        "better-claude-code-telegram": {
+                            "source": { "source": "github", "repo": OUR_REPO, "ref": "unstable" },
+                            "autoUpdate": true
+                        }
+                    }
+                })
+            );
+        }
+
+        #[test]
+        fn saves_the_auto_update_alone_when_the_marketplace_is_not_registered() {
+            let outcome = UpdateWorld::new(None).set("auto-update", "on");
+
+            assert!(outcome.result.is_ok());
+            assert!(
+                !outcome.out.contains("of the marketplace"),
+                "{}",
+                outcome.out
+            );
+            assert_eq!(outcome.config, json!({"autoUpdate": true}));
+            assert_eq!(outcome.settings, Value::Null);
+        }
+
+        #[test]
+        fn keeps_the_auto_update_already_saved_and_applied() {
+            let mut world = UpdateWorld::new(Some("stable"));
+            world.config = Some(json!({"autoUpdate": true}));
+            world.settings = Some(json!({
+                "extraKnownMarketplaces": {
+                    "better-claude-code-telegram": { "source": {}, "autoUpdate": true }
+                }
+            }));
+
+            let outcome = world.set("auto-update", "yes");
+
+            assert!(outcome.result.is_ok());
+            assert_eq!(outcome.out, "○ Automatic update kept:\n  • on\n");
+        }
+
+        #[test]
+        fn stops_the_auto_update_with_the_error_of_settings_that_are_not_json() {
+            let world = UpdateWorld::new(Some("stable"));
+            let settings_file = world.folder.path().join(".claude/settings.json");
+
+            std::fs::create_dir_all(settings_file.parent().unwrap()).unwrap();
+            std::fs::write(&settings_file, "{broken").unwrap();
+
+            let outcome = world.set("auto-update", "on");
+
+            assert!(
+                matches!(&outcome.result, Err(Stop::Failed(text)) if text.contains("is not a valid JSON object")),
+                "{:?}",
+                outcome.result
+            );
+        }
+
+        #[test]
+        fn asks_the_update_mode_and_the_auto_update_in_their_steps() {
+            let world = UpdateWorld::new(None);
+            let outcome = world.run(|setup| {
+                let messages = messages_for(Locale::EnUs);
+                let mut ask = FakePrompter::new(true).with_replies([
+                    Reply::Choose(1),
+                    Reply::Choose(1),
+                    Reply::End,
+                ]);
+
+                setup.ensure_update_mode(messages, &mut ask)?;
+                setup.ensure_switch(Switch::AutoUpdate, messages, &mut ask)
+            });
+
+            assert!(outcome.result.is_ok(), "{:?}", outcome.result);
+            assert_eq!(
+                outcome.config,
+                json!({"updateMode": "unstable", "autoUpdate": false})
+            );
+        }
+
+        #[test]
+        fn asks_the_notices_of_new_options_and_versions_without_touching_the_settings() {
+            let world = UpdateWorld::new(Some("stable"));
+            let outcome = world.run(|setup| {
+                let messages = messages_for(Locale::PtBr);
+                let mut ask = FakePrompter::new(true).with_replies([
+                    Reply::Choose(1),
+                    Reply::Choose(0),
+                    Reply::End,
+                ]);
+
+                setup.ensure_switch(Switch::NewOptions, messages, &mut ask)?;
+                setup.ensure_switch(Switch::NewVersionNotice, messages, &mut ask)
+            });
+
+            assert!(outcome.result.is_ok(), "{:?}", outcome.result);
+            assert_eq!(
+                outcome.config,
+                json!({"newOptions": false, "newVersionNotice": true})
+            );
+            assert_eq!(outcome.settings, Value::Null);
+            assert!(
+                outcome
+                    .out
+                    .starts_with("✔ Aviso de opções novas:\n  • desligado\nSalvo em "),
+                "{}",
+                outcome.out
+            );
+            assert!(
+                outcome
+                    .out
+                    .contains("✔ Aviso de versão nova:\n  • ligado\nSalvo em "),
+                "{}",
+                outcome.out
+            );
+        }
+
+        #[test]
+        fn sets_the_notices_of_new_options_and_versions_and_keeps_the_same_value() {
+            let mut world = UpdateWorld::new(None);
+            world.config = Some(json!({"newVersionNotice": false}));
+
+            let saved = UpdateWorld::new(None).set("new-options", " OFF ");
+            let kept = world.set("new-version-notice", "no");
+
+            assert!(saved.result.is_ok(), "{:?}", saved.result);
+            assert!(
+                saved
+                    .out
+                    .starts_with("✔ New options notice:\n  • off\nSaved in "),
+                "{}",
+                saved.out
+            );
+            assert_eq!(
+                kept.out, "○ New version notice kept:\n  • off\n",
+                "{}",
+                kept.out
+            );
+            assert_eq!(kept.settings, Value::Null);
+        }
+
+        #[test]
+        fn refuses_an_unknown_value_for_the_notices_and_changes_nothing() {
+            for step in ["new-options", "new-version-notice"] {
+                let outcome = UpdateWorld::new(None).set(step, "maybe");
+
+                assert!(
+                    matches!(&outcome.result, Err(Stop::Failed(text)) if text.contains(&format!("--set {step}")) && text.contains("on or off")),
+                    "{step}: {:?}",
+                    outcome.result
+                );
+                assert_eq!(outcome.config, Value::Null, "{step}");
+            }
+        }
+    }
+
+    #[test]
+    fn saves_the_update_mode_without_claude_on_the_path() {
+        let folder = tempfile::tempdir().unwrap();
+        let empty = folder.path().join("empty");
+        let var = |_: &str| None::<OsString>;
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let system = System::new(vec![(OsString::from("PATH"), empty.into_os_string())]);
+        let (result, config_file) = {
+            let mut setup = Setup::new(
+                &var,
+                folder.path().to_path_buf(),
+                system,
+                &mut out,
+                &mut err,
+            );
+            let config_file = setup.paths.app_dir.join(crate::paths::CONFIG_FILE);
+
+            (
+                setup.apply_setting(
+                    "update-mode",
+                    "unstable",
+                    messages_for(Locale::PtBr),
+                    &mut FakePrompter::new(false),
+                ),
+                config_file,
+            )
+        };
+        let out = String::from_utf8(out).unwrap();
+
+        assert!(result.is_ok(), "{result:?}");
+        assert!(
+            out.starts_with("✔ Atualizações:\n  • toda versão nova\nSalvo em "),
+            "{out}"
+        );
+        assert!(!out.contains('⚠'), "{out}");
+        assert_eq!(
+            std::fs::read_to_string(config_file).unwrap(),
+            "{\n  \"updateMode\": \"unstable\"\n}\n"
+        );
+    }
+
+    #[test]
+    fn stops_the_update_steps_without_saving_when_the_question_ends() {
+        let folder = tempfile::tempdir().unwrap();
+        let var = |_: &str| None::<OsString>;
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let messages = messages_for(Locale::EnUs);
+        let mut setup = sandboxed(&var, folder.path(), &mut out, &mut err);
+        let ended = || FakePrompter::new(true).with_replies([Reply::End]);
+
+        assert!(matches!(
+            setup.ensure_update_mode(messages, &mut ended()),
+            Err(Stop::Prompt(_))
+        ));
+        for switch in [
+            Switch::AutoUpdate,
+            Switch::NewOptions,
+            Switch::NewVersionNotice,
+        ] {
+            assert!(matches!(
+                setup.ensure_switch(switch, messages, &mut ended()),
+                Err(Stop::Prompt(_))
+            ));
+        }
+        assert!(!setup.paths.app_dir.join(crate::paths::CONFIG_FILE).exists());
+    }
+
+    #[test]
+    fn reports_the_update_mode_the_auto_update_and_the_notices_in_the_state() {
+        let folder = tempfile::tempdir().unwrap();
+        let var = |_: &str| None::<OsString>;
+        let paths = SetupPaths::resolve(&var, folder.path());
+        let state = current_state(&paths, &var);
+
+        assert_eq!(state["updateMode"], "stable");
+        assert_eq!(state["autoUpdate"], true);
+        assert_eq!(state["newOptions"], true);
+        assert_eq!(state["newVersionNotice"], true);
+
+        std::fs::create_dir_all(&paths.app_dir).unwrap();
+        std::fs::write(
+            paths.app_dir.join(crate::paths::CONFIG_FILE),
+            r#"{"updateMode":"unstable","autoUpdate":false,"newOptions":false,"newVersionNotice":false}"#,
+        )
+        .unwrap();
+
+        let state = current_state(&paths, &var);
+
+        assert_eq!(state["updateMode"], "unstable");
+        assert_eq!(state["autoUpdate"], false);
+        assert_eq!(state["newOptions"], false);
+        assert_eq!(state["newVersionNotice"], false);
+    }
+
+    #[test]
+    fn prints_the_options_without_an_answer_only_with_the_notice_on() {
+        let folder = tempfile::tempdir().unwrap();
+        let var = |_: &str| None::<OsString>;
+        let printed = |config: &str| {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = {
+                let mut setup = sandboxed(&var, folder.path(), &mut out, &mut err);
+
+                std::fs::create_dir_all(&setup.paths.app_dir).unwrap();
+                std::fs::write(setup.paths.app_dir.join(crate::paths::CONFIG_FILE), config)
+                    .unwrap();
+
+                setup.pending()
+            };
+
+            (code, String::from_utf8(out).unwrap())
+        };
+        let answered = r#"{"language":"pt-br","updateMode":"stable","autoUpdate":true,"newOptions":true,"newVersionNotice":true,"delayMinutes":4,"delays":{"reminder":3},"quietHours":null,"transcription":null,"inboxRetentionDays":7,"visuals":"off"}"#;
+
+        assert_eq!(printed(answered), (OK, String::new()));
+        assert_eq!(
+            printed(r#"{"language":"en-us","newOptions":true,"delayMinutes":4}"#),
+            (
+                OK,
+                "bcct: setup options without an answer, on their defaults for now: Updates, Automatic update, New version notice, Reminder, Quiet hours, Audio transcription, Received files and Illustrations on Telegram. Set them with 'bcct setup update-mode auto-update new-version-notice reminder quiet-hours transcription inbox visuals' in the terminal, or /bcct:update-mode, /bcct:auto-update, /bcct:new-version-notice, /bcct:delay reminder, /bcct:quiet-hours, /bcct:transcription, /bcct:inbox and /bcct:visuals here.\n"
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            printed(r#"{"language":"en-us","newOptions":false}"#),
+            (OK, String::new())
+        );
     }
 
     #[test]
