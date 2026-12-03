@@ -422,7 +422,7 @@ describe("the opening captions of a stable version", () => {
       "",
       "### 📋 Summary",
       "",
-      `- ${summary}`,
+      ...(summary === null ? [] : [`- ${summary}`]),
       "",
       "### 💬 Telegram channel",
       "",
@@ -485,14 +485,6 @@ describe("the opening captions of a stable version", () => {
     }
   }
 
-  function noticeNotes(length) {
-    const [, , , base] = visibleOpenings({
-      [folderFile("stable")]: captionNotes({ items: itemsOf(1) }),
-    });
-
-    return captionNotes({ items: itemsOf(1 + length - base) });
-  }
-
   function includesNotes(length) {
     const [base] = visibleOpenings(
       {
@@ -530,20 +522,24 @@ describe("the opening captions of a stable version", () => {
     };
   }
 
-  const NOTICE_OVER = `✗ the opening of ${PRE_PT} has 1025 characters, over the 1024 Telegram takes in a caption: list fewer new ✨ items: the stable notice lists 3`;
+  const NO_SUMMARY =
+    "✗ the opening of @bcct_tips has no summary: write at least one bullet under ### 📋 Summary in the en-us part";
   const INCLUDES_OVER = `✗ the opening of @bcct_tips has 1025 characters, over the 1024 Telegram takes in a caption: the Includes list of ${alphaCount} gathered versions pushes it over: shorten the summary`;
   const stableEnv = { MERGE, COMMIT: RECORD, VERSION: STABLE };
 
-  it("refuses to plan a stable whose notice of new ✨ items passes 1024 characters", () => {
-    const result = runWith(["plan"], withStable(noticeNotes(1025)));
+  it("refuses to plan a stable whose summary has no bullet, naming the language", () => {
+    const result = runWith(
+      ["plan"],
+      withStable(captionNotes({ summary: null, items: itemsOf(1) })),
+    );
 
     expect(result.code).toBe(1);
-    expect(result.err).toEqual([NOTICE_OVER]);
+    expect(result.err).toEqual([NO_SUMMARY]);
     expect(result.outputs).toBe("");
   });
 
-  it("plans a stable whose notice of new ✨ items takes exactly 1024 characters", () => {
-    const result = runWith(["plan"], withStable(noticeNotes(1024)));
+  it("plans a stable without ✨ items whose summary has a bullet", () => {
+    const result = runWith(["plan"], withStable(captionNotes({})));
 
     expect(result.err).toEqual([]);
     expect(result.code).toBe(0);
@@ -578,16 +574,25 @@ describe("the opening captions of a stable version", () => {
     expect(checksums()).toBe(before);
   });
 
-  it("refuses to publish a stable whose opening passes 1024 characters", () => {
-    const { state } = withStable(noticeNotes(1025));
+  it("refuses to publish a stable whose summary has no bullet", () => {
+    const { state } = withStable(captionNotes({ summary: null }));
     const result = runWith(["release", "dist"], {
       env: { ...stableEnv, PRERELEASE: "false" },
       state,
     });
 
     expect(result.code).toBe(1);
-    expect(result.err).toEqual([NOTICE_OVER]);
+    expect(result.err).toEqual([NO_SUMMARY]);
     expect(result.calls.some(([name]) => name === "createDraft")).toBe(false);
+  });
+
+  it("refuses to record a stable whose summary has no bullet", () => {
+    const { state } = withStable(captionNotes({ summary: null }));
+    const result = runWith(["record", "dist"], { env: stableEnv, state });
+
+    expect(result.code).toBe(1);
+    expect(result.err).toEqual([NO_SUMMARY]);
+    expect(result.calls.some(([name]) => name === "commitFiles")).toBe(false);
   });
 });
 
