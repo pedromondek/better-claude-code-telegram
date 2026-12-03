@@ -233,7 +233,14 @@ describe("remeasureHybridSurvivors", () => {
       [STATIC_REMEASURE_CONFIG, remeasureConfig(base, ["src/a.ts:1-1"])],
     ]);
     expect(calls).toEqual([
-      ["run", STATIC_REMEASURE_CONFIG, "--logLevel", "warn"],
+      [
+        "run",
+        STATIC_REMEASURE_CONFIG,
+        "--logLevel",
+        "warn",
+        "--concurrency",
+        "1",
+      ],
     ]);
     expect(result.remeasured).toBe(1);
     expect(result.status).toBe(0);

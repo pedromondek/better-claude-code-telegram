@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 
+import { defaultMaxWorkers } from "../test-workers.ts";
+
 export const STRYKER_TEMP_ROOT = ".stryker-tmp";
 
 const RUN_DIR_PATTERN = /^run-(\d+)$/;
@@ -30,6 +32,20 @@ export function staleRunDirs(names, isAlive = isProcessAlive) {
 
 export function isolatedArgs(args, runDir) {
   return [...args, "--tempDirName", runDir, "--cleanTempDir", "always"];
+}
+
+const CONCURRENCY_FLAG = "--concurrency";
+const CONCURRENCY_SHORT_FLAG = "-c";
+
+export function concurrencyArgs(args, concurrency) {
+  const given = args.some(
+    (arg) =>
+      arg === CONCURRENCY_FLAG ||
+      arg.startsWith(`${CONCURRENCY_FLAG}=`) ||
+      arg.startsWith(CONCURRENCY_SHORT_FLAG),
+  );
+
+  return given ? args : [...args, CONCURRENCY_FLAG, String(concurrency)];
 }
 
 export const STRYKER_TIMEZONE = "UTC";
@@ -70,10 +86,14 @@ export function runStryker(args, { stdio = "inherit" } = {}) {
   const runDir = runDirFor(process.pid);
   mkdirSync(path.join(runDir, "tmp"), { recursive: true });
 
-  const child = spawn(strykerBin(), isolatedArgs(args, runDir), {
-    stdio,
-    env: isolatedEnv(process.env, runDir),
-  });
+  const child = spawn(
+    strykerBin(),
+    isolatedArgs(concurrencyArgs(args, defaultMaxWorkers()), runDir),
+    {
+      stdio,
+      env: isolatedEnv(process.env, runDir),
+    },
+  );
   const forward = (signal) => child.kill(signal);
   for (const signal of FORWARDED_SIGNALS) process.on(signal, forward);
 

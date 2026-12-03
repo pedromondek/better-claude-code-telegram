@@ -1,5 +1,7 @@
 import { defineConfig } from "vitest/config";
 
+import { defaultMaxWorkers } from "./test-workers.ts";
+
 export const E2E_TESTS = "**/*.e2e.test.{ts,mjs}";
 
 export default defineConfig({
@@ -15,6 +17,7 @@ export default defineConfig({
     ],
     exclude: ["**/node_modules/**", E2E_TESTS],
     setupFiles: ["./vitest.setup.ts"],
+    maxWorkers: defaultMaxWorkers(),
     restoreMocks: true,
     unstubEnvs: true,
     coverage: {

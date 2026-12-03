@@ -176,6 +176,8 @@ describe("mutation-changed › file selection", () => {
       `${EXT}/none.ts,${EXT}/svc.ts`,
       "--reporters",
       "json",
+      "--concurrency",
+      expect.stringMatching(/^[1-9]\d*$/),
       ...isolatedRunArgs(strykerArgs),
     ]);
     expect(isolatedRunArgs(strykerArgs)[1]).toMatch(
@@ -272,6 +274,8 @@ describe("mutation-changed › mutate glob from the config", () => {
       `${EXT}/components/Card.tsx,${EXT}/lib/api.ts`,
       "--reporters",
       "json",
+      "--concurrency",
+      expect.stringMatching(/^[1-9]\d*$/),
       ...isolatedRunArgs(strykerArgs),
     ]);
   });

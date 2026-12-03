@@ -110,6 +110,8 @@ export async function remeasureHybridSurvivors(
     STATIC_REMEASURE_CONFIG,
     "--logLevel",
     "warn",
+    "--concurrency",
+    "1",
   ]);
   if (status !== 0) {
     return { report, remeasured: survivors.length, status };

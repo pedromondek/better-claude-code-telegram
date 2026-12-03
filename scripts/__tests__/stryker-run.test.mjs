@@ -8,11 +8,13 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  concurrencyArgs,
   isolatedArgs,
   isolatedEnv,
   runDirFor,
@@ -184,6 +186,64 @@ describe("stryker-run › orphan folders", () => {
       existsSync(join(layer, `.stryker-tmp/run-${process.pid}/sandbox-2`)),
     ).toBe(true);
     expect(existsSync(join(layer, ".stryker-tmp/sandbox-legacy"))).toBe(true);
+  });
+});
+
+describe("stryker-run › concurrency", () => {
+  const STUB = join(
+    import.meta.dirname,
+    "fixtures",
+    "stub-available-memory.mjs",
+  );
+
+  it("adds the worker count when the arguments carry none", () => {
+    expect(concurrencyArgs(["run", "--mutate", "a.ts"], 4)).toEqual([
+      "run",
+      "--mutate",
+      "a.ts",
+      "--concurrency",
+      "4",
+    ]);
+  });
+
+  it("keeps a --concurrency the caller passed", () => {
+    expect(concurrencyArgs(["run", "--concurrency", "2"], 4)).toEqual([
+      "run",
+      "--concurrency",
+      "2",
+    ]);
+    expect(concurrencyArgs(["run", "--concurrency=2"], 4)).toEqual([
+      "run",
+      "--concurrency=2",
+    ]);
+  });
+
+  it("keeps a -c the caller passed", () => {
+    expect(concurrencyArgs(["run", "-c", "2"], 4)).toEqual(["run", "-c", "2"]);
+    expect(concurrencyArgs(["run", "-c2"], 4)).toEqual(["run", "-c2"]);
+  });
+
+  it("calls Stryker with the count the stubbed available memory allows", () => {
+    const cores = availableParallelism();
+    runWrapper({
+      NODE_OPTIONS: `--import ${pathToFileURL(STUB).href}`,
+      STUB_AVAILABLE_MEMORY: String(1024 ** 4),
+    });
+    const { argv } = readCall();
+
+    expect(argv[argv.indexOf("--concurrency") + 1]).toBe(
+      String(Math.max(1, Math.round(cores * 0.75))),
+    );
+  });
+
+  it("calls Stryker with a single runner when memory is short", () => {
+    runWrapper({
+      NODE_OPTIONS: `--import ${pathToFileURL(STUB).href}`,
+      STUB_AVAILABLE_MEMORY: "1",
+    });
+    const { argv } = readCall();
+
+    expect(argv[argv.indexOf("--concurrency") + 1]).toBe("1");
   });
 });
 
