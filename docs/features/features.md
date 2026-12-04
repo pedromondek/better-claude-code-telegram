@@ -74,6 +74,26 @@ Every feature the releases shipped, as their notes describe it. The release writ
 
   The install alert of each Release shows the command of that version, and the README lists it with the manual download.
 
+- ✨ **Automatic updates.** The setup turns on **Claude Code's automatic update** for bcct, and the plugin brings the **binary of the same version** in the background, checked against the hash it carries.
+
+  A download that fails is tried again later, and the session start says why.
+
+  [▶ Demo](https://github.com/user-attachments/assets/aacf4e6c-8ad9-495f-86d2-aa4e66d94b7a)
+
+- ✨ **Update mode.** Choose **stable versions only** (default) or **every new version** (alpha, beta, rc and stable), in the setup or with `/bcct:update-mode`.
+
+  Going back to stable on a newer test version returns to the newest stable, with a warning first.
+
+- ✨ **User scope only.** bcct works at the **user install scope**: `bcct update` stops before switching the channel when a bcct plugin is installed for a project, and says how to move it.
+
+- ✨ **New options notice.** After an update, bcct tells **which setup options have no answer yet**: `bcct setup --pending` lists them, and `bcct setup <steps>` asks only those.
+
+  [▶ Demo](https://github.com/user-attachments/assets/1d4fd15f-fc88-4100-bed1-2cae10940f56)
+
+- ✨ **New version notice.** Once a day, apart from the session, bcct checks for a **new version of your mode** and tells it on Telegram once, with its summary and the Release link; `bcct health` shows it too.
+
+  [▶ Demo](https://github.com/user-attachments/assets/0d5ee841-51ce-4874-9f79-b181d9fd821e)
+
 ## 📊 Status line
 
 - ✨ **Telegram, right in your status line.** An optional indicator shows whether Telegram is **connected, connecting or down**.

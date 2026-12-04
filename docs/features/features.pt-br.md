@@ -79,3 +79,25 @@ Toda funcionalidade que as versões lançaram, como as notas a descrevem. O rele
 - ✨ **O Telegram na sua status line.** Um indicador opcional mostra se o Telegram está **conectado, conectando ou fora**.
 
   [▶ Demonstração](https://github.com/user-attachments/assets/f3b6a992-3425-469c-a48a-c0435dc2a57d)
+
+## 🧰 Setup, health e atualização
+
+- ✨ **Atualizações automáticas.** O setup liga a **atualização automática do Claude Code** para o bcct, e o plugin traz o **binário da mesma versão** em segundo plano, conferido pelo hash que ele carrega.
+
+  Um download que falha é tentado de novo depois, e o início da sessão diz o motivo.
+
+  [▶ Demonstração](https://github.com/user-attachments/assets/aacf4e6c-8ad9-495f-86d2-aa4e66d94b7a)
+
+- ✨ **Modo de atualização.** Escolha **só as versões estáveis** (padrão) ou **toda versão nova** (alpha, beta, rc e estável), no setup ou com o `/bcct:update-mode`.
+
+  Voltar para estável numa versão de teste mais nova volta para a estável mais nova, com um aviso antes.
+
+- ✨ **Só escopo de usuário.** O bcct funciona no **escopo de usuário**: o `bcct update` para antes de trocar o canal quando um plugin do bcct está instalado num projeto, e diz como mover.
+
+- ✨ **Aviso de opções novas.** Depois de uma atualização, o bcct diz **quais opções do setup ainda não têm resposta**: o `bcct setup --pending` lista quais são, e o `bcct setup <etapas>` pergunta só essas.
+
+  [▶ Demonstração](https://github.com/user-attachments/assets/1d4fd15f-fc88-4100-bed1-2cae10940f56)
+
+- ✨ **Aviso de versão nova.** Uma vez por dia, fora da sessão, o bcct confere se há **versão nova no seu modo** e avisa no Telegram uma vez, com o resumo e o link da Release; o `bcct health` também mostra.
+
+  [▶ Demonstração](https://github.com/user-attachments/assets/0d5ee841-51ce-4874-9f79-b181d9fd821e)
