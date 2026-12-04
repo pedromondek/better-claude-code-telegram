@@ -102,8 +102,26 @@ fn applied_update(
     plugin: &str,
     result: &Result<(), String>,
 ) -> (Result<(), String>, Vec<String>) {
+    applied_update_in_mode(binary, plugin, result, None)
+}
+
+fn applied_update_in_mode(
+    binary: Option<&str>,
+    plugin: &str,
+    result: &Result<(), String>,
+    mode: Option<&str>,
+) -> (Result<(), String>, Vec<String>) {
     let folder = tempfile::tempdir().unwrap();
     let app = folder.path().join("app");
+
+    if let Some(mode) = mode {
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(
+            app.join("better-cc-telegram.json"),
+            json!({ "updateMode": mode }).to_string(),
+        )
+        .unwrap();
+    }
 
     if let Some(version) = binary {
         let script = folder.path().join("bcct");
@@ -175,6 +193,26 @@ fn the_update_fix_runs_bcct_update_with_the_newer_version() {
     assert_eq!(
         applied_update(None, "0.2.0", &Ok(())),
         (Err("not needed".to_owned()), Vec::new())
+    );
+}
+
+#[test]
+fn the_update_fix_goes_to_stable_instead_of_a_test_version_in_the_stable_mode() {
+    assert_eq!(
+        applied_update_in_mode(Some("0.4.0-beta.1"), "0.3.0", &Ok(()), Some("stable")),
+        (Ok(()), vec!["stable".to_owned()])
+    );
+    assert_eq!(
+        applied_update_in_mode(Some("0.4.0-beta.1"), "0.3.0", &Ok(()), None),
+        (Ok(()), vec!["stable".to_owned()])
+    );
+    assert_eq!(
+        applied_update_in_mode(Some("0.4.0-beta.1"), "0.3.0", &Ok(()), Some("unstable")),
+        (Ok(()), vec!["0.4.0-beta.1".to_owned()])
+    );
+    assert_eq!(
+        applied_update_in_mode(Some("0.3.0"), "0.2.0", &Ok(()), Some("stable")),
+        (Ok(()), vec!["0.3.0".to_owned()])
     );
 }
 

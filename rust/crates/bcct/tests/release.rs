@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use assert_cmd::cargo::cargo_bin_cmd;
 use bcct::files::FileFailure;
+use bcct::notices::{NEW_OPTIONS_NOTICE, NEW_VERSION_NOTICE, send_to_telegram};
 use bcct::release::{
     ReleasedNotice, headers_of, release_pending_asks, release_pending_notices, run,
 };
@@ -329,6 +330,57 @@ fn the_binary_lists_a_released_notice_in_pt_br_and_by_prefix() {
         .success()
         .stdout("Aviso de erro de [telegram] solto: ⚠️ stopped abc\n")
         .stderr("");
+}
+
+#[test]
+fn the_binary_lists_a_released_bcct_notice_apart_from_the_error_notices() {
+    for (language, expected) in [
+        (
+            "en-us",
+            "Released the bcct notice: ⚙️ **Options** · bcct 0.2.0\nReleased the bcct notice: 🆕 **Version** · bcct 0.3.0\n",
+        ),
+        (
+            "pt-br",
+            "Aviso do bcct solto: ⚙️ **Options** · bcct 0.2.0\nAviso do bcct solto: 🆕 **Version** · bcct 0.3.0\n",
+        ),
+    ] {
+        let root = sandbox();
+        let app = root.path().join("app");
+        fs::create_dir_all(&app).unwrap();
+        fs::write(
+            app.join("better-cc-telegram.json"),
+            json!({ "language": language }).to_string(),
+        )
+        .unwrap();
+        send_to_telegram(
+            &app,
+            NEW_OPTIONS_NOTICE,
+            "⚙️ **Options** · bcct 0.2.0",
+            now_ms() + 600_000,
+        )
+        .unwrap();
+        send_to_telegram(
+            &app,
+            NEW_VERSION_NOTICE,
+            "🆕 **Version** · bcct 0.3.0",
+            now_ms() + 600_000,
+        )
+        .unwrap();
+
+        release(root.path())
+            .assert()
+            .success()
+            .stdout(expected)
+            .stderr("");
+
+        assert_eq!(
+            stored(
+                &app.join("pings"),
+                &format!("{NEW_OPTIONS_NOTICE}.notice.json")
+            )["released"],
+            json!(true)
+        );
+    }
 }
 
 #[test]

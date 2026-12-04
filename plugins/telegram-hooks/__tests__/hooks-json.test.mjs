@@ -172,8 +172,11 @@ describe("hooks.json", () => {
       );
     }
 
+    expect(readFileSync(join(rust, "hook.rs"), "utf8")).toContain(
+      'pub const HOOK_COMMAND: &str = "hook";',
+    );
     expect(readFileSync(join(rust, "lib.rs"), "utf8")).toContain(
-      'Some("hook") =>',
+      "Some(hook::HOOK_COMMAND) =>",
     );
     expect(readFileSync(join(rust, "lib.rs"), "utf8")).toContain(
       'const SESSION_START: &str = "session-start";',

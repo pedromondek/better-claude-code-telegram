@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 
 use crate::files::create_private_dir;
 use crate::js::stringify_pretty;
+use crate::launcher_update::UPDATE_LOCK_FOLDER;
 use crate::messages::{Messages, messages_for};
 use crate::paths::Paths;
 use crate::setup::setup_locale;
@@ -55,7 +56,7 @@ pub const LAUNCHER_CMD: &str = concat!(
     "exit /b 127\r\n",
 );
 
-const BIN_FOLDER: &str = "bin";
+pub(crate) const BIN_FOLDER: &str = "bin";
 const VERSIONS_FOLDER: &str = "versions";
 const CURRENT_FILE: &str = "current";
 const RECEIPT_FILE: &str = "install.json";
@@ -75,9 +76,13 @@ const KEPT_PER_FOLDER: usize = 2;
 const EXECUTABLE_MODE: u32 = 0o755;
 const PRIVATE_MODE: u32 = 0o600;
 const VERSION_PREFIX: &str = "bcct ";
+const SHA256_FLAG: &str = "--sha256";
+const FROM_FLAG: &str = "--from";
+const IF_ACTIVE_FLAG: &str = "--if-active";
 const SUCCESS: u8 = 0;
 const FAILURE: u8 = 1;
 const USAGE: u8 = 2;
+pub const KEPT_EXIT: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
@@ -162,6 +167,7 @@ impl From<io::Error> for InstallError {
 pub struct Installed {
     pub version: String,
     pub channel: Channel,
+    pub activated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,6 +226,16 @@ impl Store {
         sha256: &str,
         origin: Origin,
     ) -> Result<Installed, InstallError> {
+        self.install_if_active(source, sha256, origin, None)
+    }
+
+    pub fn install_if_active(
+        &self,
+        source: &Path,
+        sha256: &str,
+        origin: Origin,
+        expected_active: Option<&str>,
+    ) -> Result<Installed, InstallError> {
         let bytes = fs::read(source)?;
         let hash = hex_digest(&bytes);
 
@@ -249,6 +265,14 @@ impl Store {
             replace_dir(&staging.keep(), &target)?;
         }
 
+        if expected_active.is_some_and(|expected| self.current().as_deref() != Some(expected)) {
+            return Ok(Installed {
+                version,
+                channel,
+                activated: false,
+            });
+        }
+
         let current = format!("{}/{version}\n", channel.folder());
         let fields = receipt(origin, &version, channel);
 
@@ -265,7 +289,16 @@ impl Store {
 
         prune(&channel_dir, &version)?;
 
-        Ok(Installed { version, channel })
+        Ok(Installed {
+            version,
+            channel,
+            activated: true,
+        })
+    }
+
+    #[must_use]
+    pub fn update_lock(&self) -> PathBuf {
+        self.bin.join(UPDATE_LOCK_FOLDER)
     }
 
     pub fn versions_dir(&self) -> io::Result<PathBuf> {
@@ -299,7 +332,12 @@ impl Store {
 
     #[must_use]
     pub fn has_launcher(&self) -> bool {
-        is_executable(&self.bin.join(LAUNCHER_FILE))
+        is_executable(&self.launcher())
+    }
+
+    #[must_use]
+    pub fn launcher(&self) -> PathBuf {
+        self.bin.join(LAUNCHER_FILE)
     }
 
     #[must_use]
@@ -528,18 +566,21 @@ struct Request {
     file: PathBuf,
     sha256: String,
     origin: Origin,
+    if_active: Option<String>,
 }
 
 fn parse_request(args: &[OsString]) -> Option<Request> {
     let mut file = None;
     let mut sha256 = None;
     let mut origin = Origin::Manual;
+    let mut if_active = None;
     let mut words = args.iter().map(|arg| arg.to_str());
 
     while let Some(word) = words.next() {
         match word? {
-            "--sha256" => sha256 = Some(words.next()??.to_owned()),
-            "--from" => origin = Origin::parse(words.next()??)?,
+            SHA256_FLAG => sha256 = Some(words.next()??.to_owned()),
+            FROM_FLAG => origin = Origin::parse(words.next()??)?,
+            IF_ACTIVE_FLAG => if_active = Some(words.next()??.to_owned()),
             flag if flag.starts_with("--") => return None,
             path if file.is_none() => file = Some(PathBuf::from(path)),
             _ => return None,
@@ -550,6 +591,7 @@ fn parse_request(args: &[OsString]) -> Option<Request> {
         file: file?,
         sha256: sha256?,
         origin,
+        if_active,
     })
 }
 
@@ -699,7 +741,21 @@ fn run<O: Write, E: Write>(
         return USAGE;
     };
 
-    match Store::new(app_dir).install(&request.file, &request.sha256, request.origin) {
+    match Store::new(app_dir).install_if_active(
+        &request.file,
+        &request.sha256,
+        request.origin,
+        request.if_active.as_deref(),
+    ) {
+        Ok(installed) if !installed.activated => {
+            let _shown = writeln!(
+                stdout,
+                "{}",
+                (messages.self_install_kept)(&installed.version)
+            );
+
+            KEPT_EXIT
+        }
         Ok(installed) => {
             let _shown = writeln!(
                 stdout,

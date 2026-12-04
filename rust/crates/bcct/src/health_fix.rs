@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::config::{UpdateMode, read_config, read_update_mode};
 use crate::files::{create_private_dir, read_json, write_private};
 use semver::Version;
 
@@ -17,6 +18,7 @@ use crate::journal::Journal;
 use crate::js::stringify_pretty;
 use crate::messages::Messages;
 use crate::prompt::Prompter;
+use crate::self_install::Channel;
 use crate::settings::{DENY, PERMISSIONS};
 use crate::setup::{
     SetupPaths, command_on_path, read_settings, shell_file, shell_rc_files, shell_script,
@@ -316,7 +318,14 @@ pub fn apply(
             let (binary, plugin) =
                 installed_versions(machine, &paths.app_dir).ok_or_else(|| NOT_NEEDED.to_owned())?;
 
-            (machine.update)(&newer_of(&binary, &plugin))
+            let newer = newer_of(&binary, &plugin);
+            let stable_mode = read_update_mode(&read_config(&paths.app_dir)) == UpdateMode::Stable;
+
+            if stable_mode && Channel::of(&newer).is_unstable() {
+                (machine.update)(Channel::Stable.name())
+            } else {
+                (machine.update)(&newer)
+            }
         }
     }
 }

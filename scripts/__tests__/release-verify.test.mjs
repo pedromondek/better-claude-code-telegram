@@ -111,9 +111,19 @@ function fakeGithub({
   checksums = CHECKSUMS,
   validRelease = () => true,
   validProvenance = () => true,
+  unstableHead = COMMIT,
+  compareStatus = "ahead",
 } = {}) {
   const calls = [];
   const github = {
+    branchHeadIfAny: (branch) => {
+      calls.push(["branchHeadIfAny", branch]);
+      return unstableHead;
+    },
+    compare: (base, head) => {
+      calls.push(["compare", base, head]);
+      return compareStatus;
+    },
     pullRequest: (number) => ({
       number,
       state: "MERGED",
@@ -892,18 +902,104 @@ describe("release:verify › public", () => {
   });
 });
 
-describe("release:verify › run", () => {
-  it.each([[["x"]], [["--fix"]], [["record", "x"]], [["public", "x"]]])(
-    "a usage error exits 2 (%j)",
-    async (args) => {
-      expect(await verifyWith({ args })).toMatchObject({
-        code: 2,
-        err: [
-          "usage: npm run release:verify [-- record | public] (pull request in PR_NUMBER)",
-        ],
+describe("release:verify › unstable", () => {
+  const OLD = "c".repeat(40);
+  const NEWER = "d".repeat(40);
+  const HINT =
+    "unstable only moves forward to each published version, through the unstable job of the release";
+
+  it("passes when unstable is at the record, reading neither the Release nor npm", async () => {
+    const outputFile = join(mkdtempSync(join(tmpdir(), "verify-")), "out");
+    const { code, out, err, calls, audits, requests } = await verifyWith({
+      args: ["unstable"],
+      env: { GITHUB_OUTPUT: outputFile },
+    });
+
+    expect(err).toEqual([]);
+    expect(code).toBe(0);
+    expect(out).toEqual([`✓ unstable is at bbbbbbb, the record of ${TAG}`]);
+    expect(calls).toEqual([
+      ["tagCommit", TAG],
+      ["commit", COMMIT],
+      ["branchHeadIfAny", "unstable"],
+    ]);
+    expect(audits).toEqual([]);
+    expect(requests).toEqual([]);
+    expect(existsSync(outputFile)).toBe(false);
+  });
+
+  it("passes when unstable moved past the record to a newer version", async () => {
+    const { code, out, err, calls } = await verifyWith({
+      args: ["unstable"],
+      github: { unstableHead: NEWER, compareStatus: "ahead" },
+    });
+
+    expect(err).toEqual([]);
+    expect(code).toBe(0);
+    expect(calls).toContainEqual(["compare", COMMIT, NEWER]);
+    expect(out).toEqual([
+      `✓ unstable at ddddddd is past bbbbbbb, the record of ${TAG}`,
+    ]);
+  });
+
+  it("fails when unstable does not exist", async () => {
+    const { code, out, err } = await verifyWith({
+      args: ["unstable"],
+      github: { unstableHead: null },
+    });
+
+    expect(code).toBe(1);
+    expect(out).toEqual([]);
+    expect(err).toEqual([
+      `✗ unstable does not exist, so it does not hold bbbbbbb, the record of ${TAG}: ${HINT}`,
+    ]);
+  });
+
+  it.each(["behind", "diverged", "identical"])(
+    "fails when unstable does not hold the record (%s)",
+    async (status) => {
+      const { code, out, err } = await verifyWith({
+        args: ["unstable"],
+        github: { unstableHead: OLD, compareStatus: status },
       });
+
+      expect(code).toBe(1);
+      expect(out).toEqual([]);
+      expect(err).toEqual([
+        `✗ unstable at ccccccc does not hold bbbbbbb, the record of ${TAG} (the compare says ${status}): ${HINT}`,
+      ]);
     },
   );
+
+  it("refuses a pull request whose tag is not the record of the merge, before reading unstable", async () => {
+    const { code, err, calls } = await verifyWith({
+      args: ["unstable"],
+      github: { record: { parents: [MERGE], headline: "other" } },
+    });
+
+    expect(code).toBe(1);
+    expect(calls).not.toContainEqual(["branchHeadIfAny", "unstable"]);
+    expect(err).toEqual([
+      `✗ ${TAG} points at bbbbbbb, which is not the record of the merge aaaaaaa`,
+    ]);
+  });
+});
+
+describe("release:verify › run", () => {
+  it.each([
+    [["x"]],
+    [["--fix"]],
+    [["record", "x"]],
+    [["public", "x"]],
+    [["unstable", "x"]],
+  ])("a usage error exits 2 (%j)", async (args) => {
+    expect(await verifyWith({ args })).toMatchObject({
+      code: 2,
+      err: [
+        "usage: npm run release:verify [-- record | public | unstable] (pull request in PR_NUMBER)",
+      ],
+    });
+  });
 
   it("is the release:verify npm script", () => {
     const { scripts } = JSON.parse(

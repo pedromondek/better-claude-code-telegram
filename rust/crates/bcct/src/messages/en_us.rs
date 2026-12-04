@@ -5,10 +5,11 @@ use crate::update::UPDATE_COMMAND;
 
 use super::{
     BcctChoices, BcctHints, ChangeKinds, ChannelNames, FailureCopy, FixTexts, HealthDetail,
-    HealthGroupTitles, HealthLabels, HookReasons, Messages, PairingChoices, PythonEnvFailed,
-    QuietPresets, SettingHints, SettingsKeys, StatuslineChoiceHints, StatuslineChoices,
-    StatuslineDetail, StatuslineOursChoices, StatuslineOursHints, StepLabels, StepTitles,
-    StopFailureTexts, TranscriptionModels, UpdateTexts, format_delay,
+    HealthGroupTitles, HealthLabels, HookReasons, LauncherReasons, Messages, NoticeTexts,
+    PairingChoices, PythonEnvFailed, QuietPresets, SettingHints, SettingsKeys,
+    StatuslineChoiceHints, StatuslineChoices, StatuslineDetail, StatuslineOursChoices,
+    StatuslineOursHints, StepLabels, StepTitles, StopFailureTexts, SwitchTexts,
+    TranscriptionModels, UpdateTexts, format_delay,
 };
 
 const MONTHS: [&str; 12] = [
@@ -54,6 +55,10 @@ pub(super) const MESSAGES: Messages = Messages {
     },
     step_titles: StepTitles {
         language: "Language / Idioma",
+        update_mode: "Updates",
+        auto_update: "Automatic update",
+        new_options: "New options notice",
+        new_version_notice: "New version notice",
         plugin: "Plugins",
         token: "Bot token",
         pairing: "Pairing",
@@ -161,6 +166,10 @@ pub(super) const MESSAGES: Messages = Messages {
         visuals: "off, prints or video",
         visual_review: "on or off",
         statusline: "on, after, replace, custom or off",
+        update_mode: "stable or unstable",
+        auto_update: "on or off",
+        new_options: "on or off",
+        new_version_notice: "on or off",
     },
     inbox_question: "Days to keep the photos and files received on Telegram before deleting them",
     inbox_days_label: |days| format!("{days} day(s)"),
@@ -190,6 +199,109 @@ pub(super) const MESSAGES: Messages = Messages {
         format!("Review before sending:\n  • {summary}\nSaved in {file}.")
     },
     visual_review_kept: |summary| format!("Review before sending kept:\n  • {summary}"),
+    update_mode_question: "Which versions should the updates bring?",
+    update_mode_labels: [
+        "Stable ones only",
+        "Every new version (alpha, beta, rc and stable)",
+    ],
+    update_mode_names: ["stable ones only", "every new version"],
+    update_mode_saved: |mode, file| format!("Updates:\n  • {mode}\nSaved in {file}."),
+    update_mode_kept: |mode| format!("Updates kept:\n  • {mode}"),
+    update_mode_switch: |from, to| {
+        format!("The marketplace still follows {from}. Run '{UPDATE_COMMAND}' to move it to {to}.")
+    },
+    update_mode_switch_stable: |from, to| {
+        format!(
+            "The marketplace still follows {from}. Run '{UPDATE_COMMAND}' to move it to {to}; a test version newer than the newest stable goes back to the newest stable."
+        )
+    },
+    auto_update: SwitchTexts {
+        question: "Update bcct on its own when Claude Code starts?",
+        labels: ["On", "Off (only with 'bcct update')"],
+        names: ["on", "off"],
+        saved: |state, file| format!("Automatic update:\n  • {state}\nSaved in {file}."),
+        kept: |state| format!("Automatic update kept:\n  • {state}"),
+    },
+    auto_update_applied: |state, file| {
+        format!("Automatic update of the marketplace {state} in {file}.")
+    },
+    new_options: SwitchTexts {
+        question: "After an update, tell you which setup options have no answer yet?",
+        labels: ["On", "Off (they keep their defaults)"],
+        names: ["on", "off"],
+        saved: |state, file| format!("New options notice:\n  • {state}\nSaved in {file}."),
+        kept: |state| format!("New options notice kept:\n  • {state}"),
+    },
+    new_version_notice: SwitchTexts {
+        question: "Tell you on Telegram when a new version comes out?",
+        labels: ["On", "Off"],
+        names: ["on", "off"],
+        saved: |state, file| format!("New version notice:\n  • {state}\nSaved in {file}."),
+        kept: |state| format!("New version notice kept:\n  • {state}"),
+    },
+    notices: NoticeTexts {
+        binary_updating: |plugin, binary| {
+            format!(
+                "bcct: the plugin is on {plugin} and the binary on {binary}; the binary is being updated to {plugin} in the background and applies from the next session."
+            )
+        },
+        binary_updating_context: |plugin, binary| {
+            format!(
+                "better-claude-code-telegram: plugin {plugin}, binary {binary}; the binary is being updated to {plugin} in the background. Tell the user it applies from the next session, with nothing to run."
+            )
+        },
+        binary_update_failed: |plugin, binary, reason| {
+            format!(
+                "bcct: the plugin is on {plugin} and the binary on {binary}. The update of the binary to {plugin} failed: {reason}. It tries again at the next session start or in an hour; or run '{UPDATE_COMMAND}'."
+            )
+        },
+        binary_update_failed_context: |plugin, binary, reason| {
+            format!(
+                "better-claude-code-telegram: plugin {plugin}, binary {binary}; the automatic update of the binary to {plugin} failed: {reason}. It tries again at the next session start or in an hour. Tell the user and recommend running '{UPDATE_COMMAND}'."
+            )
+        },
+        binary_retrying: |plugin, binary, reason| {
+            format!(
+                "bcct: the plugin is on {plugin} and the binary on {binary}. The last update of the binary to {plugin} failed: {reason}. It is being tried again now in the background and applies from the next session."
+            )
+        },
+        binary_retrying_context: |plugin, binary, reason| {
+            format!(
+                "better-claude-code-telegram: plugin {plugin}, binary {binary}; the last automatic update of the binary to {plugin} failed: {reason}, and it is being tried again now in the background. Tell the user it applies from the next session, with nothing to run; if it fails again, recommend running '{UPDATE_COMMAND}'."
+            )
+        },
+        reasons: LauncherReasons {
+            platform: "this system or processor has no bcct binary",
+            checksum: "the checksums.txt of the plugin has no hash for this binary",
+            downloader: "neither curl nor wget is installed",
+            download: "the download from the GitHub Release failed (offline?)",
+            sha256_tool: "no tool to compute the SHA-256 (sha256sum, shasum or openssl)",
+            hash: "the downloaded binary does not match its hash",
+            self_install: "the new binary could not be installed",
+            interrupted: "it stopped before finishing",
+            unknown: |code| format!("an unknown error ({code})"),
+        },
+        pending_terminal: |titles, setup, skills| {
+            format!(
+                "bcct: setup options without an answer, on their defaults for now: {titles}. Set them with '{setup}' in the terminal, or {skills} here."
+            )
+        },
+        pending_context: |steps, setup, skills, stop| {
+            format!(
+                "better-claude-code-telegram: the setup options {steps} have no answer in the config yet and use their defaults. Tell the user and offer to set them now with {skills} (or '{setup}' in the terminal, which asks only those). To stop these notices: '{stop}'."
+            )
+        },
+        pending_title: "Setup options without an answer",
+        pending_options_label: "Options",
+        pending_set_label: "Set them",
+        pending_set: |setup, skills| format!("{setup} in the terminal, or {skills} in Claude Code"),
+        pending_stop_label: "Stop these notices",
+        version_title: "New version of bcct",
+        version_summary_label: "Summary",
+        version_release_label: "Release",
+        version_update_label: "Update",
+        version_update_automatic: "on its own at the next start of Claude Code",
+    },
     chromium_missing_warning: concat!(
         "The Chromium of Playwright is missing: install it with '",
         crate::chromium_install_command!(),
@@ -260,6 +372,12 @@ pub(super) const MESSAGES: Messages = Messages {
         version: "Version",
         app_dir: "App folder",
         hooks: "Hooks",
+        update_mode: "Update mode",
+        auto_update: "Automatic update",
+        launcher_update: "Binary update by the plugin",
+        new_options: "New options notice",
+        new_version_notice: "New version notice",
+        new_version: "Newest version",
     },
     health_detail: HealthDetail {
         found: "found",
@@ -358,6 +476,65 @@ pub(super) const MESSAGES: Messages = Messages {
             format!("the plugin is on {plugin} and the binary on {binary}. Run '{UPDATE_COMMAND}'.")
         },
         version_unknown: "nothing to compare (see Launcher and Plugins)",
+        update_mode_follows: |mode, reference| {
+            format!("{mode}, the marketplace follows {reference}")
+        },
+        update_mode_differs: |mode, reference| {
+            format!("{mode}, but the marketplace follows {reference}. Run '{UPDATE_COMMAND}'.")
+        },
+        update_mode_unknown: |mode| format!("{mode}; the ref of the marketplace could not be read"),
+        auto_update_on: "on",
+        auto_update_off: concat!(
+            "off (optional). Run '",
+            crate::setup_command!(),
+            " auto-update'."
+        ),
+        auto_update_missing: |file| {
+            format!("the marketplace is not in {file}. Run '{SETUP_COMMAND} auto-update'.")
+        },
+        launcher_update_none: "none so far",
+        launcher_update_done: |version| format!("the binary was updated to {version}"),
+        launcher_update_kept: |version| {
+            format!(
+                "the binary {version} was installed without switching to it: the active version changed during the install"
+            )
+        },
+        launcher_update_running: |version| {
+            format!("the binary is being updated to {version} in the background")
+        },
+        launcher_update_retrying: |version, reason| {
+            format!(
+                "the binary is being updated to {version} in the background, again after the last try failed: {reason}"
+            )
+        },
+        launcher_update_failed: |version, reason| {
+            format!(
+                "the update of the binary to {version} failed: {reason}. It tries again at the next session start or in an hour; or run '{UPDATE_COMMAND}'."
+            )
+        },
+        launcher_update_unreadable: |file| {
+            format!("{file} is not valid; the plugin writes it again at its next update")
+        },
+        new_options_on: "on",
+        new_options_pending: |titles, command| {
+            format!("on; without an answer yet: {titles}. Run '{command}'.")
+        },
+        new_options_off: concat!(
+            "off (optional). Run '",
+            crate::setup_command!(),
+            " new-options'."
+        ),
+        new_version_notice_on: "on",
+        new_version_notice_off: concat!(
+            "off (optional). Run '",
+            crate::setup_command!(),
+            " new-version-notice'."
+        ),
+        new_version_newer: |newest, binary| {
+            format!("{newest} is out and the binary is on {binary}. Run '{UPDATE_COMMAND}'.")
+        },
+        new_version_current: |version| format!("{version}, up to date"),
+        new_version_unchecked: "not checked yet; with the new version notice on, it is checked once a day when a session starts",
         app_writable: "writable",
         app_no_permission: |folder| {
             format!("cannot write to {folder} (no write permission). Run 'chmod u+rwx {folder}'.")
@@ -734,6 +911,11 @@ pub(super) const MESSAGES: Messages = Messages {
         "' for it to apply."
     ),
     done_live: "Done. It applies to the next messages, nothing to reopen.",
+    done_next_start: concat!(
+        "Done. It applies from the next start of Claude Code or the next '",
+        crate::update_command!(),
+        "'."
+    ),
     done_new_terminal: "Done. Open a new terminal for it to apply.",
     question_released: |instance, headers| {
         format!("Released the question from [{instance}]: {headers}")
@@ -756,7 +938,12 @@ pub(super) const MESSAGES: Messages = Messages {
     self_install_hash_mismatch: "The file does not match the expected hash; nothing was installed.",
     self_install_not_bcct: "The file did not answer as bcct; nothing was installed.",
     self_install_failed: "Could not install bcct: the file or the app folder could not be read or written.",
-    self_install_usage: "Usage: bcct self-install <file> --sha256 <hash> [--from npm|release|manual]",
+    self_install_kept: |version| {
+        format!(
+            "bcct {version} installed without switching to it: the active version changed while it was being installed."
+        )
+    },
+    self_install_usage: "Usage: bcct self-install <file> --sha256 <hash> [--from npm|release|manual] [--if-active <version>]",
     version_installed: "Installed:",
     version_active: "active",
     version_channels: ChannelNames {
@@ -900,27 +1087,35 @@ pub(super) const MESSAGES: Messages = Messages {
             format!("Released the error notice from [{instance}]: {text}")
         },
         waiting_released: |instance| format!("Released the waiting notice from [{instance}]"),
+        notice_released: |text| format!("Released the bcct notice: {text}"),
     },
     update: UpdateTexts {
         looking: "Looking for versions on npm",
-        switching: |from, to| format!("Switching channel: #{from} → #{to}"),
+        switching: |from, to| format!("Switching channel: {from} → {to}"),
+        switching_to: |to| format!("Switching channel to {to}"),
+        mode_unstable: |version| {
+            format!(
+                "{version} is a test version, so the update mode is now unstable (every new version). To go back, run '{SETUP_COMMAND} update-mode'."
+            )
+        },
+        going_back: |installed, newest| {
+            format!(
+                "Going back from {installed} to {newest}, the newest stable, since the update mode is stable."
+            )
+        },
         plugins: |from, to| format!("Plugins: {from} → {to}"),
         binary: |from, to| format!("Binary: {from} → {to}"),
         reload: "It applies to new Claude Code sessions; in open ones, run /reload-plugins.",
         newest_stable: |version| format!("Already on {version}, the newest stable."),
         already: |version| format!("Already on {version}."),
         check: |from, to| format!("Would update from {from} to {to} (plugins and binary)."),
-        unstable_intro: |channel, version| {
-            format!("You are on a test version ({channel} {version}).")
+        check_binary: |from, to| format!("Would update the binary from {from} to {to}."),
+        check_plugins: |from, to| format!("Would update the plugins from {from} to {to}."),
+        check_switch: |from, to| format!("Would switch the channel: {from} → {to}."),
+        check_switch_to: |to| format!("Would switch the channel to {to}."),
+        check_mode: |version| {
+            format!("Would turn the update mode unstable, since {version} is a test version.")
         },
-        newest_alpha: |version| format!("Newest alpha: {version}"),
-        newest_beta: |version| format!("Newest beta: {version}"),
-        newest_stable_option: |version| format!("Newest stable: {version}"),
-        the_current: "(the current one)",
-        which: |numbers, default| format!("Which one? ({numbers}; Enter: {default}):"),
-        pick: |version, options| format!("Test version {version}. Pick with {options}."),
-        pick_option: |channel, version| format!("'{UPDATE_COMMAND} {channel}' ({version})"),
-        or: " or ",
         and: " and ",
         cleanup_question: |count, versions| {
             format!(
@@ -947,9 +1142,37 @@ pub(super) const MESSAGES: Messages = Messages {
             "' again."
         ),
         plugin_failed: |line| format!("Plugins: {line}. Run '{UPDATE_COMMAND}' again."),
-        plugin_stayed: |have, want| {
+        resuming: |to| format!("Resuming the channel switch to {to}"),
+        switch_resume: concat!(
+            "The channel switch stopped halfway; run '",
+            crate::update_command!(),
+            "' again to resume it."
+        ),
+        switch_pending: |to| {
             format!(
-                "The telegram-hooks plugin stayed on {have}, not {want}. Run '{UPDATE_COMMAND}' again."
+                "A channel switch to {to} stopped halfway. Run '{UPDATE_COMMAND}' to resume it."
+            )
+        },
+        other_scope: |plugin, scope| {
+            format!(
+                "Plugins: {plugin} is installed at the {scope} scope, and bcct works only at the user scope, since the bot, the token and the pairing are yours alone. Move it to the user scope and run '{UPDATE_COMMAND}' again:\n  claude plugin uninstall {plugin} --scope {scope}\n  {SETUP_COMMAND} plugin\n  {UPDATE_COMMAND}"
+            )
+        },
+        other_scope_in: |plugin, scope, folder| {
+            format!(
+                "Plugins: {plugin} is installed at the {scope} scope of {folder}, and bcct works only at the user scope, since the bot, the token and the pairing are yours alone. Move it to the user scope and run '{UPDATE_COMMAND}' again:\n  cd \"{folder}\"\n  claude plugin uninstall {plugin} --scope {scope}\n  {SETUP_COMMAND} plugin\n  {UPDATE_COMMAND}"
+            )
+        },
+        busy: concat!(
+            "Another update of bcct is in progress (the background install of the plugin or another '",
+            crate::update_command!(),
+            "'). Run '",
+            crate::update_command!(),
+            "' again in a few minutes."
+        ),
+        plugin_stayed: |plugin, have, want| {
+            format!(
+                "The {plugin} plugin stayed on {have}, not {want}. Run '{UPDATE_COMMAND}' again."
             )
         },
         only_newest_stable: |version, newest| {

@@ -34,11 +34,12 @@ import {
   DIST_TAGS,
   NPM_REGISTRY,
   PROVENANCE_PREDICATE,
+  UNSTABLE_BRANCH,
 } from "./release.constants.mjs";
 import { parseVersion } from "./version.mjs";
 
 const USAGE =
-  "usage: npm run release:verify [-- record | public] (pull request in PR_NUMBER)";
+  "usage: npm run release:verify [-- record | public | unstable] (pull request in PR_NUMBER)";
 const PLATFORMS = TARGETS.map(platformOf);
 const NPM_PACKAGES = [
   ...PLATFORMS.map(({ packageName }) => packageName),
@@ -403,6 +404,35 @@ async function publicOnly({ env, github, registry, out }) {
   return problems;
 }
 
+function unstableHolds({ env, github, out }) {
+  const { tag, commit } = recordOf(github, Number(env.PR_NUMBER));
+  const target = `${short(commit)}, the record of ${tag}`;
+  const hint = `${UNSTABLE_BRANCH} only moves forward to each published version, through the ${UNSTABLE_BRANCH} job of the release`;
+  const head = github.branchHeadIfAny(UNSTABLE_BRANCH);
+
+  if (head === null) {
+    return [
+      `${UNSTABLE_BRANCH} does not exist, so it does not hold ${target}: ${hint}`,
+    ];
+  }
+
+  if (head === commit) {
+    out(`✓ ${UNSTABLE_BRANCH} is at ${target}`);
+    return [];
+  }
+
+  const status = github.compare(commit, head);
+
+  if (status !== "ahead") {
+    return [
+      `${UNSTABLE_BRANCH} at ${short(head)} does not hold ${target} (the compare says ${status}): ${hint}`,
+    ];
+  }
+
+  out(`✓ ${UNSTABLE_BRANCH} at ${short(head)} is past ${target}`);
+  return [];
+}
+
 export async function run(args, { env, github, registry, tools, out, err }) {
   const action =
     args.length === 0
@@ -411,7 +441,9 @@ export async function run(args, { env, github, registry, tools, out, err }) {
         ? recordOnly
         : args.length === 1 && args[0] === "public"
           ? publicOnly
-          : null;
+          : args.length === 1 && args[0] === "unstable"
+            ? unstableHolds
+            : null;
 
   if (action === null) {
     err(USAGE);

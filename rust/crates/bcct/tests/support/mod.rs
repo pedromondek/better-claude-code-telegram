@@ -69,7 +69,7 @@ const CLONE_REPO: &str = "{repo}";
 const CLONE_TRANSCRIBE: &str = "{repo}/plugins/telegram/extensions/transcribe.py";
 
 pub(crate) fn marketplace() -> String {
-    bcct::install::marketplace_source(env!("CARGO_PKG_VERSION"))
+    bcct::install::marketplace_source(bcct::config::UpdateMode::Stable)
 }
 
 const STABLE_MARKETPLACE: &str = "pedromondek/better-claude-code-telegram#stable";

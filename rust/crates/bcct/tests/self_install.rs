@@ -598,10 +598,97 @@ fn the_self_install_command_explains_each_refusal_and_exits_1() {
 }
 
 #[test]
+fn keeps_the_active_version_that_changed_during_the_install_and_exits_3() {
+    let folder = sandbox();
+    let root = folder.path();
+    let store = Store::new(&root.join("claude/better-claude-code-telegram"));
+    let bin = root.join("claude/better-claude-code-telegram/bin");
+    install(&store, root, "0.3.0");
+    install(&store, root, "0.3.1");
+    let receipt = fs::read_to_string(bin.join("install.json")).unwrap();
+    let (older, hash) = fake_binary(root, "bcct 0.2.0");
+
+    let kept = self_install(
+        root,
+        &[
+            older.to_str().unwrap(),
+            "--sha256",
+            &hash,
+            "--from",
+            "release",
+            "--if-active",
+            "0.1.1",
+        ],
+    );
+
+    assert_eq!(kept.status.code(), Some(3));
+    assert_eq!(
+        String::from_utf8_lossy(&kept.stdout),
+        "bcct 0.2.0 installed without switching to it: the active version changed while it was being installed.\n"
+    );
+    assert_eq!(String::from_utf8_lossy(&kept.stderr), "");
+    assert_eq!(store.current().as_deref(), Some("0.3.1"));
+    assert_eq!(
+        fs::read_to_string(bin.join("install.json")).unwrap(),
+        receipt
+    );
+    assert_eq!(
+        entries(&bin.join("versions/stable")),
+        vec!["0.2.0", "0.3.0", "0.3.1"]
+    );
+
+    let (newer, hash) = fake_binary(root, "bcct 0.4.0-beta.1");
+    let switched = self_install(
+        root,
+        &[
+            newer.to_str().unwrap(),
+            "--sha256",
+            &hash,
+            "--if-active",
+            "0.3.1",
+        ],
+    );
+
+    assert_eq!(switched.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&switched.stdout),
+        "bcct 0.4.0-beta.1 installed (beta).\n\
+         This is a test version (beta): it may change or break before the stable one.\n"
+    );
+    assert_eq!(store.current().as_deref(), Some("0.4.0-beta.1"));
+}
+
+#[test]
+fn installs_without_switching_and_exits_3_when_no_version_is_active() {
+    let folder = sandbox();
+    let root = folder.path();
+    let store = Store::new(&root.join("claude/better-claude-code-telegram"));
+    let (binary, hash) = fake_binary(root, "bcct 0.2.0");
+
+    let output = self_install(
+        root,
+        &[
+            binary.to_str().unwrap(),
+            "--sha256",
+            &hash,
+            "--if-active",
+            "0.1.1",
+        ],
+    );
+
+    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(store.current(), None);
+    assert!(
+        root.join("claude/better-claude-code-telegram/bin/versions/stable/0.2.0/bcct")
+            .is_file()
+    );
+}
+
+#[test]
 fn the_self_install_command_shows_the_usage_on_wrong_arguments_and_exits_2() {
     let folder = sandbox();
     let root = folder.path();
-    let usage = "Usage: bcct self-install <file> --sha256 <hash> [--from npm|release|manual]\n";
+    let usage = "Usage: bcct self-install <file> --sha256 <hash> [--from npm|release|manual] [--if-active <version>]\n";
 
     for args in [
         vec![],
@@ -612,6 +699,7 @@ fn the_self_install_command_shows_the_usage_on_wrong_arguments_and_exits_2() {
         vec!["file", "--sha256", "abc", "--odd"],
         vec!["--odd", "--sha256", "abc"],
         vec!["file", "other", "--sha256", "abc"],
+        vec!["file", "--sha256", "abc", "--if-active"],
     ] {
         let output = self_install(root, &args);
 

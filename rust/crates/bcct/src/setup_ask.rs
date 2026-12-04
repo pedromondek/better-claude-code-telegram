@@ -1,6 +1,6 @@
 use crate::config::{
-    DEFAULT_DELAY_MINUTES, DEFAULT_REMINDER_MINUTES, DelayKind, VisualMode, Visuals,
-    has_per_kind_delays, kind_minutes,
+    DEFAULT_DELAY_MINUTES, DEFAULT_REMINDER_MINUTES, DelayKind, Switch, UpdateMode, VisualMode,
+    Visuals, has_per_kind_delays, kind_minutes,
 };
 use crate::install::{
     BASE_MODEL, CommandsChoice, DISABLE_ANSWERS, Parsed, SMALL_MODEL, TRANSCRIPTION_MODELS,
@@ -38,6 +38,9 @@ const NOT_ALIASES: [&str; 4] = ["n", "no", "não", "nao"];
 const YES_ALIASES: [&str; 4] = ["s", "y", "sim", "yes"];
 const REVIEW_ANSWERS: [&str; 6] = ["on", "review", "s", "y", "sim", "yes"];
 const DIRECT_ANSWERS: [&str; 6] = ["off", "direct", "n", "no", "não", "nao"];
+const ON_ANSWER: &str = "on";
+const SWITCH_ON_ANSWERS: [&str; 5] = ["on", "s", "y", "sim", "yes"];
+const SWITCH_OFF_ANSWERS: [&str; 5] = ["off", "n", "no", "não", "nao"];
 const LONG_DAYS: u64 = u64::MAX;
 const STATUSLINE_KEEP_INDEX: usize = 3;
 
@@ -275,13 +278,7 @@ pub fn ask_reminder(
 ) -> Answer<f64> {
     let options = minute_options(current, messages);
     let index = index_of_value(&options, &current);
-    let recommended = |choice: &ChoiceItem<f64>| {
-        if choice.value() == Some(&DEFAULT_REMINDER_MINUTES) {
-            vec![messages.recommended.to_owned()]
-        } else {
-            Vec::new()
-        }
-    };
+    let recommended = recommended_first(DEFAULT_REMINDER_MINUTES, messages);
     let mut typed = |terminal: &mut dyn Prompter| {
         ask_validated(
             messages.delay_custom_prompt,
@@ -326,13 +323,7 @@ pub fn ask_delay(
     } else {
         index_of_value(&options, &DelayPick::Minutes(current))
     };
-    let recommended = |choice: &ChoiceItem<DelayPick>| {
-        if choice.value() == Some(&DelayPick::Minutes(DEFAULT_DELAY_MINUTES)) {
-            vec![messages.recommended.to_owned()]
-        } else {
-            Vec::new()
-        }
-    };
+    let recommended = recommended_first(DelayPick::Minutes(DEFAULT_DELAY_MINUTES), messages);
     let parse_minutes = |answer: &str| parse_delay_minutes(answer).map(DelayPick::Minutes);
     let mut typed = |terminal: &mut dyn Prompter| {
         ask_validated(
@@ -483,6 +474,93 @@ fn visual_mode_label(mode: VisualMode, messages: &Messages) -> &'static str {
         VisualMode::Off => off,
         VisualMode::Prints => prints,
         VisualMode::Video => video,
+    }
+}
+
+fn recommended_first<T: PartialEq>(
+    recommended: T,
+    messages: &'static Messages,
+) -> impl Fn(&ChoiceItem<T>) -> Vec<String> {
+    move |choice| {
+        if choice.value() == Some(&recommended) {
+            vec![messages.recommended.to_owned()]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+pub fn ask_update_mode(
+    current: UpdateMode,
+    saved: bool,
+    messages: &'static Messages,
+    ask: &mut dyn Prompter,
+) -> Answer<UpdateMode> {
+    let options: Vec<ChoiceItem<UpdateMode>> = UpdateMode::ALL
+        .into_iter()
+        .zip(messages.update_mode_labels)
+        .map(|(mode, label)| ChoiceItem::pick(label, mode.key(), mode))
+        .collect();
+    let index = index_of_value(&options, &current);
+    let recommended = recommended_first(UpdateMode::Stable, messages);
+
+    ask_choice(
+        ChoiceQuestion {
+            title: messages.update_mode_question.to_owned(),
+            choices: marked(options, index, saved, &recommended, messages),
+            index,
+            other: None,
+            default_hint: None,
+        },
+        messages,
+        ask,
+    )
+}
+
+pub fn ask_switch(
+    switch: Switch,
+    current: bool,
+    saved: bool,
+    messages: &'static Messages,
+    ask: &mut dyn Prompter,
+) -> Answer<bool> {
+    let texts = switch.texts(messages);
+    let [on_label, off_label] = texts.labels;
+    let options = vec![
+        ChoiceItem::pick(on_label, ON_ANSWER, true).with_aliases(&SWITCH_ON_ANSWERS),
+        ChoiceItem::pick(off_label, OFF_ANSWER, false).with_aliases(&SWITCH_OFF_ANSWERS),
+    ];
+    let index = index_of_value(&options, &current);
+    let recommended = recommended_first(true, messages);
+
+    ask_choice(
+        ChoiceQuestion {
+            title: texts.question.to_owned(),
+            choices: marked(options, index, saved, &recommended, messages),
+            index,
+            other: None,
+            default_hint: None,
+        },
+        messages,
+        ask,
+    )
+}
+
+#[must_use]
+pub fn parse_update_mode(answer: &str) -> Option<UpdateMode> {
+    UpdateMode::parse(&js_trim(answer).to_lowercase())
+}
+
+#[must_use]
+pub fn parse_switch(answer: &str) -> Option<bool> {
+    let typed = js_trim(answer).to_lowercase();
+
+    if SWITCH_ON_ANSWERS.contains(&typed.as_str()) {
+        Some(true)
+    } else if SWITCH_OFF_ANSWERS.contains(&typed.as_str()) {
+        Some(false)
+    } else {
+        None
     }
 }
 
@@ -1368,6 +1446,143 @@ mod back_tests {
         assert_ne!(selects(&plain)[0].1.last().unwrap(), "← Voltar");
         assert_eq!(selects(&opened)[0].1.last().unwrap(), "← Voltar");
         assert!(!opened.back());
+    }
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+    use crate::messages::{EN_US, PT_BR};
+    use crate::prompt::{FakePrompter, Reply};
+
+    fn shown(ask: &FakePrompter) -> (Vec<String>, usize) {
+        let (choices, index) = ask.calls()[0].select().unwrap();
+
+        (
+            choices.iter().map(|choice| choice.label.clone()).collect(),
+            index,
+        )
+    }
+
+    #[test]
+    fn asks_the_update_mode_with_the_stable_one_recommended() {
+        let mut ask = FakePrompter::new(true).with_replies([Reply::Choose(1), Reply::End]);
+
+        let answer = ask_update_mode(UpdateMode::Stable, false, &EN_US, &mut ask).unwrap();
+
+        assert_eq!(answer, UpdateMode::Unstable);
+        assert_eq!(
+            shown(&ask),
+            (
+                vec![
+                    "Stable ones only (Recommended)".to_owned(),
+                    "Every new version (alpha, beta, rc and stable)".to_owned()
+                ],
+                0
+            )
+        );
+    }
+
+    #[test]
+    fn starts_the_update_mode_on_the_saved_one_marked_as_chosen() {
+        let mut ask = FakePrompter::new(true).with_replies([Reply::Choose(1), Reply::End]);
+
+        ask_update_mode(UpdateMode::Unstable, true, &PT_BR, &mut ask).unwrap();
+
+        assert_eq!(
+            shown(&ask),
+            (
+                vec![
+                    "Só as estáveis (Recomendado)".to_owned(),
+                    "Toda versão nova (alpha, beta, rc e estável) (escolhido anteriormente)"
+                        .to_owned()
+                ],
+                1
+            )
+        );
+    }
+
+    #[test]
+    fn asks_the_auto_update_with_on_recommended() {
+        let mut ask = FakePrompter::new(true).with_replies([Reply::Choose(1), Reply::End]);
+
+        assert!(!ask_switch(Switch::AutoUpdate, true, false, &EN_US, &mut ask).unwrap());
+        assert_eq!(
+            shown(&ask),
+            (
+                vec![
+                    "On (Recommended)".to_owned(),
+                    "Off (only with 'bcct update')".to_owned()
+                ],
+                0
+            )
+        );
+
+        let mut saved_off = FakePrompter::new(true).with_replies([Reply::Choose(0), Reply::End]);
+
+        assert!(ask_switch(Switch::AutoUpdate, false, true, &EN_US, &mut saved_off).unwrap());
+        assert_eq!(shown(&saved_off).1, 1);
+    }
+
+    #[test]
+    fn asks_the_notices_of_new_options_and_versions_with_on_recommended() {
+        let mut ask = FakePrompter::new(true).with_replies([Reply::Choose(1), Reply::End]);
+
+        assert!(!ask_switch(Switch::NewOptions, true, false, &PT_BR, &mut ask).unwrap());
+        assert_eq!(
+            shown(&ask),
+            (
+                vec![
+                    "Ligado (Recomendado)".to_owned(),
+                    "Desligado (elas ficam no padrão)".to_owned()
+                ],
+                0
+            )
+        );
+        let mut saved_off = FakePrompter::new(true).with_replies([Reply::Choose(0), Reply::End]);
+
+        assert!(
+            ask_switch(
+                Switch::NewVersionNotice,
+                false,
+                true,
+                &EN_US,
+                &mut saved_off
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            shown(&saved_off),
+            (
+                vec![
+                    "On (Recommended)".to_owned(),
+                    "Off (previously chosen)".to_owned()
+                ],
+                1
+            )
+        );
+    }
+
+    #[test]
+    fn parses_the_update_mode_and_the_auto_update_typed_in_any_case() {
+        assert_eq!(parse_update_mode(" Unstable "), Some(UpdateMode::Unstable));
+        assert_eq!(parse_update_mode("STABLE"), Some(UpdateMode::Stable));
+
+        for wrong in ["", "beta", "on"] {
+            assert_eq!(parse_update_mode(wrong), None, "{wrong}");
+        }
+
+        for on in ["on", "ON", "yes", "sim", "s", "y"] {
+            assert_eq!(parse_switch(on), Some(true), "{on}");
+        }
+
+        for off in ["off", "no", "não", "nao", "n"] {
+            assert_eq!(parse_switch(off), Some(false), "{off}");
+        }
+
+        for wrong in ["", "maybe", "stable"] {
+            assert_eq!(parse_switch(wrong), None, "{wrong}");
+        }
     }
 }
 

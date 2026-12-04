@@ -11,6 +11,7 @@ extend-exclude = [
 
 [default.extend-words]
 aprove = "aprove"
+binar = "binar"
 atual = "atual"
 comando = "comando"
 comandos = "comandos"
@@ -24,5 +25,7 @@ isntall = "isntall"
 limite = "limite"
 programas = "programas"
 reinstale = "reinstale"
+ser = "ser"
 transcrito = "transcrito"
 udpate = "udpate"
+updat = "updat"

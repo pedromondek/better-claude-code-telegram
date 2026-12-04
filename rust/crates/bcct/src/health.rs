@@ -1,27 +1,29 @@
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
 use crate::browser::{Platform, playwright_chromium, read_dir_names};
-use crate::config::{VisualMode, read_visuals};
+use crate::config::{Switch, VisualMode, read_switch, read_update_mode, read_visuals};
 use crate::files::read_json;
 use crate::health_fix::{FixRequest, FixRun, parse_only, run_fix};
 use crate::hook::Abort;
 use crate::hook::{millis, now_ms};
 use crate::hook_failures::{Reason, open_notices};
-use crate::install::{System, whisper_python};
+use crate::install::{MARKETPLACE_NAME, System, marketplace_source, whisper_python};
 use crate::js::{
     join_path, js_key_count, js_length, js_template, js_trim, js_truthy, stringify_pretty,
 };
+use crate::launcher_update::{LauncherUpdate, read_launcher_update};
 use crate::messages::{Messages, messages_for};
 use crate::paths::{
     ASKS_FOLDER, CONFIG_FILE, HEALTH_FILE, LAUNCH_FILE, PINGS_FOLDER, TELEGRAM_FLAG,
 };
 use crate::prompt::{Prompter, create_prompter};
 use crate::self_install::Store;
-use crate::settings::{DENY, PERMISSIONS};
+use crate::settings::{DENY, PERMISSIONS, marketplace_auto_update};
 use crate::setup::{
     ACCESS_FILE, ALLOW_FROM_KEY, ALLOWLIST, CHANNEL_PLUGIN_ID, DM_POLICY_KEY, ENV_FILE,
     HOOKS_PLUGIN_ID, SETUP_COMMAND, SetupPaths, StatuslineState, claude_output, command_on_path,
@@ -29,12 +31,15 @@ use crate::setup::{
     read_settings, read_text, setup_locale, shell_file, shell_rc_files, shell_script,
     statusline_state, whisper_python_works,
 };
+use crate::setup_files::update_mode_name;
+use crate::setup_options::Pending;
 use crate::shell_rc::{rc_line_active, rc_loads};
 use crate::spinner::{Spinner, Terminal, pending, spin_on_stdout};
 use crate::statusline::{TELEGRAM_HEALTH_TTL_MS, TELEGRAM_LAUNCH_GRACE_MS, time_of};
 use crate::telegram::{GET_CHAT, GET_ME, api_root, call, post_json, property};
 use crate::ui::{fail, section, should_colorize, skipped, success};
-use crate::update::{parse_plugins, run_quietly};
+use crate::update::{parse_plugins, registered_source, run_quietly, shown_source};
+use crate::version_check::{cached_newest, is_newer};
 
 const JSON_FLAG: &str = "--json";
 const FIX_FLAG: &str = "--fix";
@@ -134,6 +139,12 @@ impl Group {
                 Check::Plugins,
                 Check::Launcher,
                 Check::Version,
+                Check::LauncherUpdate,
+                Check::NewVersion,
+                Check::UpdateMode,
+                Check::AutoUpdate,
+                Check::NewOptions,
+                Check::NewVersionNotice,
                 Check::Shell,
                 Check::Path,
                 Check::AppDir,
@@ -160,6 +171,12 @@ pub enum Check {
     Plugins,
     Launcher,
     Version,
+    LauncherUpdate,
+    NewVersion,
+    UpdateMode,
+    AutoUpdate,
+    NewOptions,
+    NewVersionNotice,
     Shell,
     Path,
     AppDir,
@@ -188,6 +205,12 @@ impl Check {
             Self::Plugins => "plugins",
             Self::Launcher => "launcher",
             Self::Version => "version",
+            Self::LauncherUpdate => "launcher-update",
+            Self::NewVersion => "new-version",
+            Self::UpdateMode => "update-mode",
+            Self::AutoUpdate => "auto-update",
+            Self::NewOptions => "new-options",
+            Self::NewVersionNotice => "new-version-notice",
             Self::Shell => "shell",
             Self::Path => "path",
             Self::AppDir => "app",
@@ -218,6 +241,12 @@ impl Check {
             Self::Plugins => labels.plugins,
             Self::Launcher => labels.launcher,
             Self::Version => labels.version,
+            Self::LauncherUpdate => labels.launcher_update,
+            Self::NewVersion => labels.new_version,
+            Self::UpdateMode => labels.update_mode,
+            Self::AutoUpdate => labels.auto_update,
+            Self::NewOptions => labels.new_options,
+            Self::NewVersionNotice => labels.new_version_notice,
             Self::Shell => labels.shell,
             Self::Path => labels.path,
             Self::AppDir => labels.app_dir,
@@ -445,6 +474,12 @@ impl Checks<'_> {
             Check::Path => self.path(),
             Check::Launcher => self.launcher(),
             Check::Version => self.version(),
+            Check::LauncherUpdate => self.launcher_update(),
+            Check::NewVersion => self.new_version(),
+            Check::UpdateMode => self.update_mode(),
+            Check::AutoUpdate => self.auto_update(),
+            Check::NewOptions => self.new_options(),
+            Check::NewVersionNotice => self.new_version_notice(),
             Check::AppDir => self.app_dir(),
             Check::Hooks => self.hooks(),
             Check::Token => self.token_check(),
@@ -521,6 +556,104 @@ impl Checks<'_> {
             Some((binary, plugin)) if binary == plugin => ok(&(detail.version_same)(&binary)),
             Some((binary, plugin)) => failed(&(detail.version_differs)(&plugin, &binary)),
             None => off(detail.version_unknown),
+        }
+    }
+
+    fn update_mode(&self) -> Verdict {
+        let detail = self.messages.health_detail;
+        let mode = read_update_mode(&crate::config::read_config(&self.paths.app_dir));
+        let name = update_mode_name(self.messages, mode);
+        let registered = (self.machine.has_command)("claude")
+            .then(|| (self.machine.claude_output)(&["plugin", "marketplace", "list", "--json"]))
+            .and_then(|list| registered_source(&list));
+
+        match registered {
+            None => off(&(detail.update_mode_unknown)(name)),
+            Some(source) if source == marketplace_source(mode) => {
+                ok(&(detail.update_mode_follows)(name, &shown_source(&source)))
+            }
+            Some(source) => failed(&(detail.update_mode_differs)(name, &shown_source(&source))),
+        }
+    }
+
+    fn auto_update(&self) -> Verdict {
+        let detail = self.messages.health_detail;
+        let settings = match read_settings(&self.paths.settings_file, self.messages) {
+            Ok(settings) => settings,
+            Err(error) => return failed(&error),
+        };
+
+        match marketplace_auto_update(&settings, MARKETPLACE_NAME) {
+            Some(true) => ok(detail.auto_update_on),
+            Some(false) => off(detail.auto_update_off),
+            None => failed(&(detail.auto_update_missing)(&readable(
+                &self.paths.settings_file,
+            ))),
+        }
+    }
+
+    fn launcher_update(&self) -> Verdict {
+        let detail = self.messages.health_detail;
+        let now = UNIX_EPOCH + Duration::from_millis(self.machine.now);
+
+        match read_launcher_update(&self.paths.app_dir, now) {
+            LauncherUpdate::None => ok(detail.launcher_update_none),
+            LauncherUpdate::Done(version) => ok(&(detail.launcher_update_done)(&version)),
+            LauncherUpdate::Kept { version } => off(&(detail.launcher_update_kept)(&version)),
+            LauncherUpdate::Running(version) => ok(&(detail.launcher_update_running)(&version)),
+            LauncherUpdate::Retrying { version, reason } => ok(&(detail.launcher_update_retrying)(
+                &version,
+                &reason.text(self.messages),
+            )),
+            LauncherUpdate::Failed { version, reason } => failed(&(detail.launcher_update_failed)(
+                &version,
+                &reason.text(self.messages),
+            )),
+            LauncherUpdate::Unreadable(file) => {
+                off(&(detail.launcher_update_unreadable)(&readable(&file)))
+            }
+        }
+    }
+
+    fn new_version(&self) -> Verdict {
+        let detail = self.messages.health_detail;
+        let config = crate::config::read_config(&self.paths.app_dir);
+        let running = env!("CARGO_PKG_VERSION");
+        let newest = read_switch(&config, Switch::NewVersionNotice)
+            .then(|| cached_newest(&self.paths.app_dir, read_update_mode(&config)))
+            .flatten();
+
+        match newest {
+            Some(newest) if is_newer(&newest, running) => {
+                off(&(detail.new_version_newer)(&newest, running))
+            }
+            Some(_) => ok(&(detail.new_version_current)(running)),
+            None => off(detail.new_version_unchecked),
+        }
+    }
+
+    fn new_options(&self) -> Verdict {
+        let detail = self.messages.health_detail;
+        let config = crate::config::read_config(&self.paths.app_dir);
+
+        if !read_switch(&config, Switch::NewOptions) {
+            return off(detail.new_options_off);
+        }
+
+        Pending::of(&config).map_or_else(
+            || ok(detail.new_options_on),
+            |pending| off(&pending.health(self.messages)),
+        )
+    }
+
+    fn new_version_notice(&self) -> Verdict {
+        let detail = self.messages.health_detail;
+        let config = crate::config::read_config(&self.paths.app_dir);
+
+        if read_switch(&config, Switch::NewVersionNotice) {
+            ok(detail.new_version_notice_on)
+        } else {
+            off(detail.new_version_notice_off)
         }
     }
 
@@ -1253,6 +1386,442 @@ mod tests {
             Some("/home/x".to_owned())
         );
         assert_eq!(checked_home(None, process_home, false), None);
+    }
+
+    fn verdict_with(
+        check: Check,
+        claude: Option<&str>,
+        config: Option<&str>,
+        settings: Option<&str>,
+        messages: &'static Messages,
+    ) -> Verdict {
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path().to_path_buf();
+        let var = |_: &str| None::<OsString>;
+        let paths = SetupPaths::resolve(&var, &home);
+        let listed = claude.unwrap_or_default().to_owned();
+        let has_claude = claude.is_some();
+        let has_command = move |name: &str| name == "claude" && has_claude;
+        let claude_output = move |args: &[&str]| {
+            assert_eq!(args, ["plugin", "marketplace", "list", "--json"]);
+            listed.clone()
+        };
+        let machine = Machine {
+            var: &var,
+            home: &home,
+            uid: None,
+            now: 0,
+            git_version: &|| None,
+            has_command: &has_command,
+            claude_output: &claude_output,
+            python_works: &|_| false,
+            fetch: &|_, _| None,
+            update: &run_quietly,
+        };
+
+        if let Some(text) = config {
+            std::fs::create_dir_all(&paths.app_dir).unwrap();
+            std::fs::write(paths.app_dir.join(CONFIG_FILE), text).unwrap();
+        }
+
+        if let Some(text) = settings {
+            std::fs::create_dir_all(paths.settings_file.parent().unwrap()).unwrap();
+            std::fs::write(&paths.settings_file, text).unwrap();
+        }
+
+        let checks = Checks {
+            machine: &machine,
+            messages,
+            paths: paths.clone(),
+            token: None,
+            bot: None,
+        };
+
+        match check {
+            Check::UpdateMode => checks.update_mode(),
+            _ => checks.auto_update(),
+        }
+    }
+
+    fn app_verdict(
+        check: Check,
+        files: &[(&str, &str)],
+        later_ms: u64,
+        messages: &'static Messages,
+    ) -> (Verdict, PathBuf) {
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path().to_path_buf();
+        let var = |_: &str| None::<OsString>;
+        let paths = SetupPaths::resolve(&var, &home);
+
+        for (file, text) in files {
+            let path = paths.app_dir.join(file);
+
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+
+            if text.is_empty() {
+                std::fs::create_dir_all(&path).unwrap();
+            } else {
+                std::fs::write(&path, text).unwrap();
+            }
+        }
+
+        let machine = Machine {
+            var: &var,
+            home: &home,
+            uid: None,
+            now: now_ms() + later_ms,
+            git_version: &|| None,
+            has_command: &|name| name == "claude",
+            claude_output: &|_| String::new(),
+            python_works: &|_| false,
+            fetch: &|_, _| None,
+            update: &run_quietly,
+        };
+        let mut checks = Checks {
+            machine: &machine,
+            messages,
+            paths: paths.clone(),
+            token: None,
+            bot: None,
+        };
+
+        (checks.run(check), paths.app_dir)
+    }
+
+    const RECORD: &str = "bin/update.json";
+    const LOCK: &str = "bin/update.lock";
+    const ELEVEN_MINUTES_MS: u64 = 11 * 60 * 1000;
+
+    #[test]
+    fn shows_the_state_of_the_binary_update_the_plugin_started() {
+        let launcher = |files: &[(&str, &str)], later_ms: u64, messages| {
+            app_verdict(Check::LauncherUpdate, files, later_ms, messages).0
+        };
+        let running = r#"{"version":"0.3.0","state":"running","time":1}"#;
+
+        assert_eq!(launcher(&[], 0, &EN_US), ok("none so far"));
+        assert_eq!(
+            launcher(
+                &[(RECORD, r#"{"version":"0.3.0","state":"done","time":1}"#)],
+                0,
+                &PT_BR
+            ),
+            ok("o binário foi atualizado para a 0.3.0")
+        );
+        assert_eq!(
+            launcher(
+                &[(RECORD, r#"{"version":"0.3.0","state":"kept","time":1}"#)],
+                0,
+                &EN_US
+            ),
+            off(
+                "the binary 0.3.0 was installed without switching to it: the active version changed during the install"
+            )
+        );
+        assert_eq!(
+            launcher(&[(RECORD, running), (LOCK, "")], 0, &EN_US),
+            ok("the binary is being updated to 0.3.0 in the background")
+        );
+        assert_eq!(
+            launcher(&[(RECORD, running), (LOCK, "")], ELEVEN_MINUTES_MS, &EN_US),
+            failed(
+                "the update of the binary to 0.3.0 failed: it stopped before finishing. It tries again at the next session start or in an hour; or run 'bcct update'."
+            )
+        );
+
+        let retrying = r#"{"version":"0.3.0","state":"running","reason":"download","time":1}"#;
+
+        assert_eq!(
+            launcher(&[(RECORD, retrying), (LOCK, "")], 0, &EN_US),
+            ok(
+                "the binary is being updated to 0.3.0 in the background, again after the last try failed: the download from the GitHub Release failed (offline?)"
+            )
+        );
+        assert_eq!(
+            launcher(&[(RECORD, retrying), (LOCK, "")], 0, &PT_BR),
+            ok(
+                "o binário está sendo atualizado para a 0.3.0 em segundo plano, de novo depois que a última tentativa falhou: o download da Release do GitHub falhou (sem internet?)"
+            )
+        );
+        assert_eq!(
+            launcher(
+                &[(
+                    RECORD,
+                    r#"{"version":"0.3.0","state":"failed","reason":"hash","time":1}"#
+                )],
+                0,
+                &PT_BR
+            ),
+            failed(
+                "a atualização do binário para a 0.3.0 falhou: o binário baixado não confere com o hash. Tenta de novo no próximo início de sessão ou em uma hora; ou rode 'bcct update'."
+            )
+        );
+    }
+
+    #[test]
+    fn tells_the_launcher_and_newest_version_details_in_both_languages() {
+        let pairs = |detail: fn(&Messages) -> String| (detail(&EN_US), detail(&PT_BR));
+
+        assert_eq!(
+            pairs(|m| (m.health_detail.launcher_update_done)("0.3.0")),
+            (
+                "the binary was updated to 0.3.0".to_owned(),
+                "o binário foi atualizado para a 0.3.0".to_owned()
+            )
+        );
+        assert_eq!(
+            pairs(|m| (m.health_detail.launcher_update_kept)("0.3.0")),
+            (
+                "the binary 0.3.0 was installed without switching to it: the active version changed during the install".to_owned(),
+                "o binário 0.3.0 foi instalado sem passar a ser o ativo: a versão ativa mudou durante a instalação".to_owned()
+            )
+        );
+        assert_eq!(
+            pairs(|m| (m.health_detail.launcher_update_running)("0.3.0")),
+            (
+                "the binary is being updated to 0.3.0 in the background".to_owned(),
+                "o binário está sendo atualizado para a 0.3.0 em segundo plano".to_owned()
+            )
+        );
+        assert_eq!(
+            pairs(|m| (m.health_detail.launcher_update_unreadable)("/a/update.json")),
+            (
+                "/a/update.json is not valid; the plugin writes it again at its next update"
+                    .to_owned(),
+                "/a/update.json não é válido; o plugin o grava de novo na próxima atualização"
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            pairs(|m| (m.health_detail.new_version_newer)("0.3.0", "0.2.0")),
+            (
+                "0.3.0 is out and the binary is on 0.2.0. Run 'bcct update'.".to_owned(),
+                "saiu a 0.3.0 e o binário está na 0.2.0. Rode 'bcct update'.".to_owned()
+            )
+        );
+        assert_eq!(
+            pairs(|m| (m.health_detail.new_version_current)("0.2.0")),
+            ("0.2.0, up to date".to_owned(), "0.2.0, em dia".to_owned())
+        );
+        assert_eq!(
+            pairs(|m| m.health_detail.new_version_unchecked.to_owned()),
+            (
+                "not checked yet; with the new version notice on, it is checked once a day when a session starts".to_owned(),
+                "ainda não conferida; com o aviso de versão nova ligado, confere uma vez por dia quando uma sessão abre".to_owned()
+            )
+        );
+        assert_eq!(
+            pairs(|m| (m.health_detail.new_options_pending)("A", "b")),
+            (
+                "on; without an answer yet: A. Run 'b'.".to_owned(),
+                "ligado; ainda sem resposta: A. Rode 'b'.".to_owned()
+            )
+        );
+        assert_eq!(
+            app_verdict(Check::UpdateMode, &[], 0, &EN_US).0,
+            off("stable ones only; the ref of the marketplace could not be read")
+        );
+    }
+
+    #[test]
+    fn leaves_a_record_of_the_launcher_that_cannot_be_read_off_with_its_path() {
+        let (verdict, app) = app_verdict(Check::LauncherUpdate, &[(RECORD, "{x")], 0, &EN_US);
+
+        assert_eq!(
+            verdict,
+            off(&format!(
+                "{} is not valid; the plugin writes it again at its next update",
+                app.join("bin").join("update.json").display()
+            ))
+        );
+    }
+
+    #[test]
+    fn shows_the_newest_version_of_the_mode_from_the_last_daily_check() {
+        let running = env!("CARGO_PKG_VERSION");
+        let newest = |state: &str, config: &str| {
+            app_verdict(
+                Check::NewVersion,
+                &[("notices.json", state), (CONFIG_FILE, config)],
+                0,
+                &EN_US,
+            )
+            .0
+        };
+        let cached = |mode: &str, version: &str| {
+            json!({ "newestVersion": { "updateMode": mode, "version": version } }).to_string()
+        };
+        let unchecked = off(
+            "not checked yet; with the new version notice on, it is checked once a day when a session starts",
+        );
+
+        assert_eq!(
+            newest(&cached("stable", "999.0.0"), "{}"),
+            off(&format!(
+                "999.0.0 is out and the binary is on {running}. Run 'bcct update'."
+            ))
+        );
+        assert_eq!(
+            newest(&cached("stable", "0.0.1"), "{}"),
+            ok(&format!("{running}, up to date"))
+        );
+        assert_eq!(newest(&cached("unstable", "999.0.0"), "{}"), unchecked);
+        assert_eq!(
+            newest(
+                &cached("stable", "999.0.0"),
+                r#"{"newVersionNotice":false}"#
+            ),
+            unchecked
+        );
+        assert_eq!(newest("{}", "{}"), unchecked);
+    }
+
+    #[test]
+    fn shows_the_notices_of_new_options_and_versions_with_the_options_left_to_answer() {
+        let check = |check: Check, config: &str, messages| {
+            app_verdict(check, &[(CONFIG_FILE, config)], 0, messages).0
+        };
+        let answered = r#"{"language":"en-us","updateMode":"stable","autoUpdate":true,"newOptions":true,"newVersionNotice":true,"delayMinutes":4,"delays":{"reminder":3},"quietHours":null,"transcription":null,"inboxRetentionDays":7,"visuals":"off"}"#;
+
+        assert_eq!(check(Check::NewOptions, answered, &EN_US), ok("on"));
+        assert_eq!(
+            check(
+                Check::NewOptions,
+                &answered.replace("\"updateMode\":\"stable\",", ""),
+                &PT_BR
+            ),
+            off(
+                "ligado; ainda sem resposta: Atualizações. Rode 'npx @pedromondek/better-claude-code-telegram update-mode'."
+            )
+        );
+        assert_eq!(
+            check(Check::NewOptions, r#"{"newOptions":false}"#, &EN_US),
+            off("off (optional). Run 'npx @pedromondek/better-claude-code-telegram new-options'.")
+        );
+        assert_eq!(check(Check::NewVersionNotice, "{}", &PT_BR), ok("ligado"));
+        assert_eq!(
+            check(
+                Check::NewVersionNotice,
+                r#"{"newVersionNotice":false}"#,
+                &EN_US
+            ),
+            off(
+                "off (optional). Run 'npx @pedromondek/better-claude-code-telegram new-version-notice'."
+            )
+        );
+    }
+
+    fn listed(reference: &str) -> String {
+        json!([{
+            "name": "better-claude-code-telegram",
+            "source": "github",
+            "repo": "pedromondek/better-claude-code-telegram",
+            "ref": reference
+        }])
+        .to_string()
+    }
+
+    #[test]
+    fn passes_the_update_mode_when_the_marketplace_follows_its_ref() {
+        assert_eq!(
+            verdict_with(
+                Check::UpdateMode,
+                Some(&listed("stable")),
+                None,
+                None,
+                &EN_US
+            ),
+            ok("stable ones only, the marketplace follows #stable")
+        );
+        assert_eq!(
+            verdict_with(
+                Check::UpdateMode,
+                Some(&listed("unstable")),
+                Some(r#"{"updateMode":"unstable"}"#),
+                None,
+                &PT_BR
+            ),
+            ok("toda versão nova, o marketplace segue #unstable")
+        );
+    }
+
+    #[test]
+    fn fails_the_update_mode_with_the_update_command_when_the_ref_differs() {
+        assert_eq!(
+            verdict_with(
+                Check::UpdateMode,
+                Some(&listed("v0.2.0-beta.1")),
+                None,
+                None,
+                &EN_US
+            ),
+            failed(
+                "stable ones only, but the marketplace follows #v0.2.0-beta.1. Run 'bcct update'."
+            )
+        );
+    }
+
+    #[test]
+    fn leaves_the_update_mode_off_when_the_ref_cannot_be_read() {
+        let unknown = off("stable ones only; the ref of the marketplace could not be read");
+
+        assert_eq!(
+            verdict_with(Check::UpdateMode, None, None, None, &EN_US),
+            unknown
+        );
+        assert_eq!(
+            verdict_with(Check::UpdateMode, Some("[]"), None, None, &EN_US),
+            unknown
+        );
+    }
+
+    #[test]
+    fn reads_the_auto_update_from_our_entry_in_the_settings() {
+        let entry = |flag: &str| {
+            format!(
+                r#"{{"extraKnownMarketplaces":{{"better-claude-code-telegram":{{"source":{{}}{flag}}}}}}}"#
+            )
+        };
+
+        assert_eq!(
+            verdict_with(
+                Check::AutoUpdate,
+                None,
+                None,
+                Some(&entry(r#","autoUpdate":true"#)),
+                &EN_US
+            ),
+            ok("on")
+        );
+        assert_eq!(
+            verdict_with(Check::AutoUpdate, None, None, Some(&entry("")), &PT_BR),
+            off(
+                "desligada (opcional). Rode 'npx @pedromondek/better-claude-code-telegram auto-update'."
+            )
+        );
+    }
+
+    #[test]
+    fn fails_the_auto_update_without_our_entry_or_with_settings_that_are_not_json() {
+        let missing = verdict_with(Check::AutoUpdate, None, None, None, &EN_US);
+        let broken = verdict_with(Check::AutoUpdate, None, None, Some("{broken"), &EN_US);
+
+        assert_eq!(missing.0, Status::Fail);
+        assert!(
+            missing.1.starts_with("the marketplace is not in ")
+                && missing.1.ends_with(
+                    "settings.json. Run 'npx @pedromondek/better-claude-code-telegram auto-update'."
+                ),
+            "{}",
+            missing.1
+        );
+        assert_eq!(broken.0, Status::Fail);
+        assert!(
+            broken.1.contains("is not a valid JSON object"),
+            "{}",
+            broken.1
+        );
     }
 
     const FOLDER: &str = "/app/pings";

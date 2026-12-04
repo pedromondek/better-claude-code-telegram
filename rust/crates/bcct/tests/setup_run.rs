@@ -1399,6 +1399,61 @@ fn adds_keeps_and_removes_the_launcher_folder_in_the_path_step() {
 }
 
 #[test]
+fn ends_the_update_steps_saying_they_apply_from_the_next_start() {
+    let fixture = fixture();
+
+    for (language, closing) in [
+        (
+            "en-us",
+            "\n✔ Done. It applies from the next start of Claude Code or the next 'bcct update'.\n",
+        ),
+        (
+            "pt-br",
+            "\n✔ Pronto. Vale a partir do próximo início do Claude Code ou do próximo 'bcct update'.\n",
+        ),
+    ] {
+        for steps in [
+            vec!["update-mode"],
+            vec!["auto-update"],
+            vec!["new-options"],
+            vec!["new-version-notice"],
+            vec!["delay", "new-options"],
+        ] {
+            let folder = support::sandbox();
+            let root = folder.path();
+            let mut facts = Facts {
+                code: None,
+                pid: None,
+            };
+
+            prepared(root, &json!({}), text(&fixture, "fakeClaude"));
+            materialize(
+                root,
+                &json!({
+                    "home/.claude/better-claude-code-telegram/better-cc-telegram.json":
+                        json!({ "language": language }).to_string()
+                }),
+            );
+
+            let input = "\n".repeat(steps.len());
+            let outcome = run_once(
+                &json!({"args": steps, "input": input, "env": {}}),
+                root,
+                None,
+                &mut facts,
+            );
+
+            assert_eq!(outcome.status, Some(0), "{steps:?} {}", outcome.stderr);
+            assert!(
+                outcome.stdout.ends_with(closing),
+                "{language} {steps:?} {}",
+                outcome.stdout
+            );
+        }
+    }
+}
+
+#[test]
 fn stops_the_plugin_step_naming_the_shell_script_that_cannot_be_saved() {
     let fixture = fixture();
     let scenario = list(&fixture["processes"], "plugins")
@@ -1470,6 +1525,64 @@ fn full_output_sandbox() -> tempfile::TempDir {
     prepared(folder.path(), &json!({}), text(&fixture(), "fakeClaude"));
 
     folder
+}
+
+#[test]
+fn drops_the_queued_telegram_notice_of_a_notice_turned_off() {
+    for (step, file) in [
+        ("new-options", "bcct-new-options.notice.json"),
+        ("new-version-notice", "bcct-new-version.notice.json"),
+    ] {
+        let folder = full_output_sandbox();
+        let root = folder.path();
+        let pings = root.join("home/.claude/better-claude-code-telegram/pings");
+        let other = pings.join("bcct-other.notice.json");
+        let queued = pings.join(file);
+
+        fs::create_dir_all(&pings).unwrap();
+        fs::write(&queued, "{}").unwrap();
+        fs::write(&other, "{}").unwrap();
+
+        let on = closed_output_command(root, &["--set", step, "on"])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+
+        assert_eq!(on.status.code(), Some(0), "{step} {on:?}");
+        assert!(queued.is_file(), "{step}");
+
+        for _ in 0..2 {
+            let off = closed_output_command(root, &["--set", step, "off"])
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+
+            assert_eq!(off.status.code(), Some(0), "{step} {off:?}");
+            assert!(!queued.exists(), "{step}");
+            assert!(other.is_file(), "{step}");
+        }
+    }
+}
+
+#[test]
+fn stops_turning_a_notice_off_when_its_queued_telegram_notice_cannot_be_removed() {
+    let folder = full_output_sandbox();
+    let root = folder.path();
+    let queued =
+        root.join("home/.claude/better-claude-code-telegram/pings/bcct-new-options.notice.json");
+
+    fs::create_dir_all(queued.join("inside")).unwrap();
+
+    let output = closed_output_command(root, &["--set", "new-options", "off"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!("✘ Could not remove {}.\n", queued.display())
+    );
 }
 
 #[test]
@@ -2349,7 +2462,7 @@ fn survived_signal_driver() {
     };
     let mut console = StdConsole::new();
 
-    bcct::signals::watch_with(None, |_| Ok(()));
+    bcct::signals::watch_with(None, None, |_| Ok(()));
     console.set_raw(true).unwrap();
     kill_process(getpid(), signal).unwrap();
     thread::sleep(Duration::from_secs(5));

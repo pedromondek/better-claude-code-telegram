@@ -23,6 +23,7 @@ use crate::stop_failure::{
 };
 
 pub const ANSWER_POLL: Duration = Duration::from_millis(1000);
+pub const HOOK_COMMAND: &str = "hook";
 
 const TRANSCRIPT_WINDOW: Window = Window {
     first: 262_144,
@@ -843,12 +844,14 @@ fn write_output(stdout: &mut dyn Write, output: Option<String>) {
     }
 }
 
+pub(crate) fn millis_of(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH).map_or(0, |elapsed| {
+        u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+    })
+}
+
 pub(crate) fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-        })
+    millis_of(SystemTime::now())
 }
 
 pub fn run_process(mode: Option<&str>, stdout: &mut dyn Write) {
@@ -1696,6 +1699,15 @@ mod tests {
             .as_millis();
 
         assert!(before <= now && now <= after);
+    }
+
+    #[test]
+    fn reads_the_time_in_milliseconds_and_zero_before_the_epoch() {
+        assert_eq!(
+            millis_of(UNIX_EPOCH + std::time::Duration::from_millis(1_234)),
+            1_234
+        );
+        assert_eq!(millis_of(UNIX_EPOCH - std::time::Duration::from_secs(1)), 0);
     }
 
     #[test]

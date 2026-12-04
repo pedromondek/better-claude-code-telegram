@@ -10,9 +10,11 @@ use crate::files::{FileFailure, read_json, write_private};
 use crate::hook::now_ms;
 use crate::js::{join_path, js_string, js_trim, js_truthy, normalize_path, stringify};
 use crate::messages::messages_for;
+use crate::notices::TELEGRAM_NOTICE_KIND;
 use crate::paths::{ASK_MARKERS, ASK_SKIPPED_SUFFIXES, ASKS_FOLDER, PINGS_FOLDER, Paths};
 
 const JSON_SUFFIX: &str = ".json";
+const KIND_KEY: &str = "kind";
 const NOTICE_SUFFIX: &str = crate::stop_failure::NOTICE_SUFFIX;
 const DEFAULT_INSTANCE: &str = "telegram";
 const RELEASED: &str = "released";
@@ -96,6 +98,7 @@ fn mark_released(file: &Path, record: &Map<String, Value>, now: u64) -> Result<(
 pub enum ReleasedNotice {
     Failure(Value),
     Waiting(Value),
+    Bcct(Value),
 }
 
 fn notice_names(pings_dir: &Path) -> Vec<String> {
@@ -137,11 +140,15 @@ pub fn release_pending_notices(
 
         mark_released(&file, &record, now)?;
 
-        released.push(if name.ends_with(NOTICE_SUFFIX) {
-            ReleasedNotice::Failure(Value::Object(record))
-        } else {
-            ReleasedNotice::Waiting(Value::Object(record))
-        });
+        released.push(
+            if record.get(KIND_KEY).and_then(Value::as_str) == Some(TELEGRAM_NOTICE_KIND) {
+                ReleasedNotice::Bcct(Value::Object(record))
+            } else if name.ends_with(NOTICE_SUFFIX) {
+                ReleasedNotice::Failure(Value::Object(record))
+            } else {
+                ReleasedNotice::Waiting(Value::Object(record))
+            },
+        );
     }
 
     Ok(released)
@@ -215,15 +222,18 @@ pub fn run(
     }
 
     for notice in &notices {
-        let (ReleasedNotice::Failure(record) | ReleasedNotice::Waiting(record)) = notice;
+        let (ReleasedNotice::Failure(record)
+        | ReleasedNotice::Waiting(record)
+        | ReleasedNotice::Bcct(record)) = notice;
         let instance = instance_of(record);
+        let text = js_string(record.get("text").unwrap_or(&Value::Null));
 
         out.push_str(&match notice {
-            ReleasedNotice::Failure(_) => (messages.stop_failure.failure_released)(
-                &instance,
-                &js_string(record.get("text").unwrap_or(&Value::Null)),
-            ),
+            ReleasedNotice::Failure(_) => {
+                (messages.stop_failure.failure_released)(&instance, &text)
+            }
             ReleasedNotice::Waiting(_) => (messages.stop_failure.waiting_released)(&instance),
+            ReleasedNotice::Bcct(_) => (messages.stop_failure.notice_released)(&text),
         });
         out.push('\n');
     }

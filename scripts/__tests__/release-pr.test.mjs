@@ -947,7 +947,7 @@ describe("run", () => {
         "",
         "### 📋 Summary",
         "",
-        `- ${summary}`,
+        ...(summary === null ? [] : [`- ${summary}`]),
         "",
         "### 💬 Telegram channel",
         "",
@@ -1011,14 +1011,6 @@ describe("run", () => {
       }
     }
 
-    function noticeNotes(length) {
-      const [, , , base] = visibleOpenings({
-        [folderFile("stable")]: captionNotes({ items: itemsOf(1) }),
-      });
-
-      return captionNotes({ items: itemsOf(1 + length - base) });
-    }
-
     function includesNotes(length) {
       const [base] = visibleOpenings(
         {
@@ -1045,18 +1037,22 @@ describe("run", () => {
       });
     }
 
-    it("refuses a notice of new ✨ items over 1024 characters", () => {
-      expect(checkWith(noticeNotes(1025))).toEqual({
+    it("refuses a stable whose summary has no bullet, naming the language", () => {
+      expect(checkWith(captionNotes({ summary: null }))).toEqual({
         code: 1,
         out: [],
         err: [
-          "✗ the opening of @bcct_tips_prelancamentos has 1025 characters, over the 1024 Telegram takes in a caption: list fewer new ✨ items: the stable notice lists 3",
+          "✗ the opening of @bcct_tips has no summary: write at least one bullet under ### 📋 Summary in the en-us part",
         ],
       });
     });
 
-    it("lets a notice of exactly 1024 characters through", () => {
-      expect(checkWith(noticeNotes(1024)).code).toBe(0);
+    it("lets a stable without pre-releases or ✨ items through with its summary", () => {
+      expect(checkWith(captionNotes({}))).toEqual({
+        code: 0,
+        out: ["✓ the release notes are written"],
+        err: [],
+      });
     });
 
     it("refuses an Includes block over 1024 characters", () => {

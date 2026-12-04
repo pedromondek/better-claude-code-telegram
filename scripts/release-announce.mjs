@@ -70,13 +70,11 @@ const WORDING = {
   "en-us": {
     notes: "Release notes",
     install: "Install",
-    stable: "is stable",
     includes: "Includes:",
   },
   "pt-br": {
     notes: "Notas da versão",
     install: "Instalar",
-    stable: "está estável",
     includes: "Inclui:",
   },
 };
@@ -250,9 +248,6 @@ function readNotes(root, version) {
   return parseNotes(readFileSync(path, "utf8"), file);
 }
 
-const normalizedText = (text) =>
-  text.trim().replaceAll(/\s+/gu, " ").toLowerCase();
-
 function folderNotes(root, version) {
   const folder = dirname(notesPath(version));
 
@@ -271,27 +266,18 @@ function folderNotes(root, version) {
 
 const demoOf = ({ video, gif }) => video ?? gif;
 
-function alreadyPosted(item, seen) {
-  const demo = demoOf(item);
-
-  return seen.some((earlier) =>
-    demo === null
-      ? demoOf(earlier) === null &&
-        normalizedText(earlier.text) === normalizedText(item.text)
-      : demoOf(earlier) === demo,
-  );
-}
-
 function freshFeatures(root, version, features) {
-  const seen = folderNotes(root, version)
-    .filter((notes) => compareVersions(notes.version, version) < 0)
-    .flatMap(
-      ({ path }) =>
-        parseNotes(readFileSync(join(root, path), "utf8"), path)["en-us"]
-          .features,
-    );
+  const postedDemos = new Set(
+    folderNotes(root, version)
+      .filter((notes) => compareVersions(notes.version, version) < 0)
+      .flatMap(({ path }) =>
+        parseNotes(readFileSync(join(root, path), "utf8"), path)[
+          "en-us"
+        ].features.map(demoOf),
+      ),
+  );
 
-  return features.map((item) => !alreadyPosted(item, seen));
+  return features.map((item) => !postedDemos.has(demoOf(item)));
 }
 
 function gatheredOf(root, version) {
@@ -336,26 +322,37 @@ function includesLines(channel, { gathered, records, repository }) {
   ];
 }
 
-function openingText({ marker, title, bullets, channel, context }) {
+function openingText({ marker, bullets, channel, context }) {
   const { version, repository } = context;
   const wording = WORDING[channel.language];
 
   return [
-    `${marker} ${title}`,
+    `${marker} <b>${COMMAND} ${version}</b>`,
     "",
-    ...(bullets.length > 0
-      ? [...bullets.map((bullet) => `• ${toTelegramHtml(bullet)}`), ""]
-      : []),
+    ...bullets.map((bullet) => `• ${toTelegramHtml(bullet)}`),
+    "",
     ...includesLines(channel, context),
     `<a href="${releaseUrl(version, repository)}">📝 ${wording.notes}</a>`,
     `${wording.install}: <code>${escapeHtml(installCommand(version))}</code>`,
   ].join("\n");
 }
 
-const captionProblem = (chat, length, source) =>
-  `the opening of ${chat} has ${length} characters, over the ${CAPTION_LIMIT} Telegram takes in a caption: ${source}`;
+function openingProblem({ channel, summary, opening, source }) {
+  const { chat, language } = channel;
 
-function openingPost(chat, { opening, source }, { openings, file }) {
+  if (summary.length === 0) {
+    return `the opening of ${chat} has no summary: write at least one bullet under ${SUMMARY_HEADINGS[language]} in the ${language} part`;
+  }
+
+  const length = visibleLength(opening);
+
+  return length > CAPTION_LIMIT
+    ? `the opening of ${chat} has ${length} characters, over the ${CAPTION_LIMIT} Telegram takes in a caption: ${source}`
+    : null;
+}
+
+function openingPost(plan, { openings, file }) {
+  const { chat } = plan.channel;
   const url = openings[chat];
 
   if (url === undefined) {
@@ -364,16 +361,16 @@ function openingPost(chat, { opening, source }, { openings, file }) {
     );
   }
 
-  const length = visibleLength(opening);
+  const problem = openingProblem(plan);
 
-  if (length > CAPTION_LIMIT) {
-    throw new Error(captionProblem(chat, length, source));
+  if (problem !== null) {
+    throw new Error(problem);
   }
 
   return {
     method: "sendAnimation",
     opening: true,
-    caption: opening,
+    caption: plan.opening,
     animation: url,
     ...mediaOf(url, "video"),
   };
@@ -393,8 +390,9 @@ function featureCaptionProblem(chat, feature) {
     : null;
 }
 
-function announcement({ chat, language }, plan, context) {
-  const openingAnimation = openingPost(chat, plan, context);
+function announcement(plan, context) {
+  const { chat, language } = plan.channel;
+  const openingAnimation = openingPost(plan, context);
   const animations = withDemo(plan.features).map((feature) => {
     const { gif, video } = feature;
     const sent =
@@ -431,7 +429,6 @@ function fullPlan(channel, notes, marker, context, postedFeatures) {
   const textOf = (planContext) =>
     openingText({
       marker,
-      title: `<b>${COMMAND} ${context.version}</b>`,
       bullets: summary,
       channel,
       context: planContext,
@@ -443,6 +440,7 @@ function fullPlan(channel, notes, marker, context, postedFeatures) {
 
   return {
     channel,
+    summary,
     opening,
     source: includesPushedItOver
       ? `the Includes list of ${context.gathered.length} gathered versions pushes it over: shorten the summary`
@@ -451,29 +449,12 @@ function fullPlan(channel, notes, marker, context, postedFeatures) {
   };
 }
 
-function stableNewsPlan(channel, notes, fresh, context) {
-  const features = onlyFresh(notes[channel.language].features, fresh);
-
-  return {
-    channel,
-    opening: openingText({
-      marker: "✅",
-      title: `<b>${context.version}</b> ${WORDING[channel.language].stable}`,
-      bullets: features.map(({ text }) => withoutSparkle(text)),
-      channel,
-      context: { ...context, gathered: [] },
-    }),
-    source: `list fewer new ✨ items: the stable notice lists ${features.length}`,
-    features,
-  };
-}
-
 function channelPlans(notes, fresh, context) {
+  const freshOnly = (features) => onlyFresh(features, fresh);
+
   if (parseVersion(context.version).stage !== null) {
     return ANNOUNCE_CHANNELS.prereleases.map((channel) =>
-      fullPlan(channel, notes, "🧪", context, (features) =>
-        onlyFresh(features, fresh),
-      ),
+      fullPlan(channel, notes, "🧪", context, freshOnly),
     );
   }
 
@@ -482,7 +463,7 @@ function channelPlans(notes, fresh, context) {
       fullPlan(channel, notes, "🚀", context, (features) => features),
     ),
     ...ANNOUNCE_CHANNELS.prereleases.map((channel) =>
-      stableNewsPlan(channel, notes, fresh, context),
+      fullPlan(channel, notes, "🚀", context, freshOnly),
     ),
   ];
 }
@@ -505,7 +486,7 @@ export function buildAnnouncements({
   const fresh = freshFeatures(root, version, notes["en-us"].features);
 
   return channelPlans(notes, fresh, context).map((plan) =>
-    announcement(plan.channel, plan, context),
+    announcement(plan, context),
   );
 }
 
@@ -537,19 +518,15 @@ export function captionsProblem({ root, version, notes, repository }) {
   };
   const fresh = freshFeatures(root, version, parsed["en-us"].features);
 
-  for (const { channel, opening, source, features } of channelPlans(
-    parsed,
-    fresh,
-    context,
-  )) {
-    const length = visibleLength(opening);
+  for (const plan of channelPlans(parsed, fresh, context)) {
+    const openingIssue = openingProblem(plan);
 
-    if (length > CAPTION_LIMIT) {
-      return captionProblem(channel.chat, length, source);
+    if (openingIssue !== null) {
+      return openingIssue;
     }
 
-    const featureProblem = withDemo(features)
-      .map((feature) => featureCaptionProblem(channel.chat, feature))
+    const featureProblem = withDemo(plan.features)
+      .map((feature) => featureCaptionProblem(plan.channel.chat, feature))
       .find((problem) => problem !== null);
 
     if (featureProblem !== undefined) {

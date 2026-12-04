@@ -22,7 +22,7 @@ import {
   notesFrom,
   notesProblem,
 } from "./release-pr.mjs";
-import { STABLE_BRANCH } from "./release.constants.mjs";
+import { STABLE_BRANCH, UNSTABLE_BRANCH } from "./release.constants.mjs";
 import { parseVersion } from "./version.mjs";
 
 export const RELEASE_ASSETS = [
@@ -34,7 +34,7 @@ const BASE_BRANCH = "main";
 const RELEASE_BRANCH = /^release\/v(.+)$/u;
 const NOTES_FILE = "release-notes.md";
 const USAGE =
-  "usage: npm run release:publish -- plan | record <assets folder> | release <assets folder> | stable";
+  "usage: npm run release:publish -- plan | record <assets folder> | release <assets folder> | stable | unstable";
 const CREATE_COMMIT =
   "mutation ($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }";
 
@@ -288,37 +288,54 @@ function release({ root, env, github, assetsDir, render, out }) {
   out(`✓ ${tag} published at ${short(commit)}`);
 }
 
-function stable({ env, github, out }) {
+function advanceBranch(branch, { env, github, out }, { keepsNewer }) {
   const { COMMIT: commit, VERSION: version } = env;
   const target = `${short(commit)}, the record of v${version}`;
-
-  if (parseVersion(version).stage !== null) {
-    throw new Error(`v${version} is a pre-release, which never moves stable`);
-  }
-
-  const head = github.branchHeadIfAny(STABLE_BRANCH);
+  const head = github.branchHeadIfAny(branch);
 
   if (head === null) {
-    github.createBranch(STABLE_BRANCH, commit);
-    out(`✓ ${STABLE_BRANCH} created at ${target}`);
+    github.createBranch(branch, commit);
+    out(`✓ ${branch} created at ${target}`);
     return;
   }
 
   if (head === commit) {
-    out(`✓ ${STABLE_BRANCH} is already at ${target}`);
+    out(`✓ ${branch} is already at ${target}`);
     return;
   }
 
   const status = github.compare(head, commit);
 
+  if (keepsNewer && status === "behind") {
+    out(
+      `✓ ${branch} at ${short(head)} is already past ${target}, and never moves back`,
+    );
+    return;
+  }
+
   if (status !== "ahead") {
     throw new Error(
-      `${STABLE_BRANCH} at ${short(head)} is not behind ${target} (the compare says ${status}): ${STABLE_BRANCH} only moves forward, so find what moved it`,
+      `${branch} at ${short(head)} is not behind ${target} (the compare says ${status}): ${branch} only moves forward, so find what moved it`,
     );
   }
 
-  github.moveBranch(STABLE_BRANCH, commit);
-  out(`✓ ${STABLE_BRANCH} moved from ${short(head)} to ${target}`);
+  github.moveBranch(branch, commit);
+  out(`✓ ${branch} moved from ${short(head)} to ${target}`);
+}
+
+function stable(context) {
+  const { VERSION: version } = context.env;
+
+  if (parseVersion(version).stage !== null) {
+    throw new Error(`v${version} is a pre-release, which never moves stable`);
+  }
+
+  advanceBranch(STABLE_BRANCH, context, { keepsNewer: false });
+}
+
+function unstable(context) {
+  parseVersion(context.env.VERSION);
+  advanceBranch(UNSTABLE_BRANCH, context, { keepsNewer: true });
 }
 
 export function run(args, { root, env, github, released, render, out, err }) {
@@ -329,6 +346,7 @@ export function run(args, { root, env, github, released, render, out, err }) {
     record: withFolder ? record : null,
     release: withFolder ? release : null,
     stable: folder === undefined ? stable : null,
+    unstable: folder === undefined ? unstable : null,
   };
   const action = Object.hasOwn(commands, command) ? commands[command] : null;
 

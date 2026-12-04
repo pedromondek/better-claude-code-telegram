@@ -240,7 +240,8 @@ function opening({
   return [
     `${marker} <b>${title}</b>`,
     "",
-    ...(bullets.length > 0 ? [...bullets, ""] : []),
+    ...bullets,
+    "",
     ...includesLines(includes, language),
     `<a href="${releaseLink(version)}">📝 ${english ? "Release notes" : "Notas da versão"}</a>`,
     `${english ? "Install" : "Instalar"}: <code>npx @pedromondek/better-claude-code-telegram${tag === null ? "" : `@${tag}`}</code>`,
@@ -270,6 +271,17 @@ const PT_CAPTIONS = {
   [GIF_B]: "<code>bcct update</code> atualiza tudo.",
   [GIF_C]: "Mensagens de voz são <b>transcritas</b>.",
 };
+
+const stableOpening = (language, includes, version = STABLE) =>
+  opening({
+    marker: "🚀",
+    title: `better-claude-code-telegram ${version}`,
+    bullets: language === "en-us" ? EN_SUMMARY : PT_SUMMARY,
+    version,
+    language,
+    tag: null,
+    includes,
+  });
 
 const animations = (captions, gifs) =>
   gifs.map((gif) => ({
@@ -881,7 +893,7 @@ describe("release-announce › posts of a stable version", () => {
     });
   });
 
-  it("tells the pre-release channels the version is stable, with only the ✨ items no pre-release of the folder had, by demo and by text when neither has one", () => {
+  it("opens the pre-release channels in full too, posting only the demos no pre-release of the folder posted", () => {
     const [, , english, portuguese] = buildAnnouncements({
       root: tempRoot(stableFiles()),
       version: STABLE,
@@ -892,17 +904,7 @@ describe("release-announce › posts of a stable version", () => {
       chat: PRE_EN,
       language: "en-us",
       posts: [
-        openingPost(
-          PRE_EN,
-          opening({
-            marker: "✅",
-            title: STABLE,
-            bullets: ["• Voice messages are <b>transcribed</b>."],
-            version: STABLE,
-            language: "en-us",
-            tag: null,
-          }).replace(`<b>${STABLE}</b>`, `<b>${STABLE}</b> is stable`),
-        ),
+        openingPost(PRE_EN, stableOpening("en-us", STABLE_INCLUDES)),
         ...animations(EN_CAPTIONS, [GIF_C]),
       ],
     });
@@ -910,23 +912,13 @@ describe("release-announce › posts of a stable version", () => {
       chat: PRE_PT,
       language: "pt-br",
       posts: [
-        openingPost(
-          PRE_PT,
-          opening({
-            marker: "✅",
-            title: STABLE,
-            bullets: ["• Mensagens de voz são <b>transcritas</b>."],
-            version: STABLE,
-            language: "pt-br",
-            tag: null,
-          }).replace(`<b>${STABLE}</b>`, `<b>${STABLE}</b> está estável`),
-        ),
+        openingPost(PRE_PT, stableOpening("pt-br", STABLE_INCLUDES)),
         ...animations(PT_CAPTIONS, [GIF_C]),
       ],
     });
   });
 
-  it("lists a new ✨ item without a GIF in the opening, with no post of its own", () => {
+  it("posts no demo of a new ✨ item without one and keeps it out of the opening", () => {
     const [, , english] = buildAnnouncements({
       root: tempRoot(
         stableFiles({
@@ -934,7 +926,7 @@ describe("release-announce › posts of a stable version", () => {
             features: [
               ...STABLE_FEATURES,
               {
-                en: "Replies are **faster**.",
+                en: "Replies are **quicker**.",
                 pt: "Respostas mais **rápidas**.",
                 gif: null,
               },
@@ -947,17 +939,12 @@ describe("release-announce › posts of a stable version", () => {
     });
 
     expect(english.posts).toEqual([
-      openingPost(
-        PRE_EN,
-        expect.stringContaining(
-          "\n\n• Voice messages are <b>transcribed</b>.\n• Replies are <b>faster</b>.\n\n",
-        ),
-      ),
+      openingPost(PRE_EN, stableOpening("en-us", STABLE_INCLUDES)),
       ...animations(EN_CAPTIONS, [GIF_C]),
     ]);
   });
 
-  it("posts only the opening with the link when every ✨ item came in a pre-release", () => {
+  it("posts only the full opening on the pre-release channels when every ✨ item came in a pre-release", () => {
     const [, , english, portuguese] = buildAnnouncements({
       root: tempRoot(
         stableFiles({
@@ -967,29 +954,37 @@ describe("release-announce › posts of a stable version", () => {
       version: STABLE,
       repository: REPO,
     });
+    const includes = [...STABLE_INCLUDES, { version: "0.3.0-rc.1" }];
 
     expect(english.posts).toEqual([
-      openingPost(
-        PRE_EN,
-        [
-          `✅ <b>${STABLE}</b> is stable`,
-          "",
-          `<a href="https://github.com/${REPO}/releases/tag/v${STABLE}">📝 Release notes</a>`,
-          "Install: <code>npx @pedromondek/better-claude-code-telegram</code>",
-        ].join("\n"),
-      ),
+      openingPost(PRE_EN, stableOpening("en-us", includes)),
     ]);
     expect(portuguese.posts).toEqual([
-      openingPost(
-        PRE_PT,
-        [
-          `✅ <b>${STABLE}</b> está estável`,
-          "",
-          `<a href="https://github.com/${REPO}/releases/tag/v${STABLE}">📝 Notas da versão</a>`,
-          "Instalar: <code>npx @pedromondek/better-claude-code-telegram</code>",
-        ].join("\n"),
-      ),
+      openingPost(PRE_PT, stableOpening("pt-br", includes)),
     ]);
+  });
+
+  it("opens every channel in full with no demo for a patch without pre-releases or ✨ items", () => {
+    const patch = "0.3.1";
+    const announcements = buildAnnouncements({
+      root: tempRoot({
+        "docs/releases/0.3.1/stable.md": notesText({ features: [] }),
+      }),
+      version: patch,
+      repository: REPO,
+    });
+
+    expect(announcements).toEqual(
+      [STABLE_EN, STABLE_PT, PRE_EN, PRE_PT].map((chat, index) => {
+        const language = index % 2 === 0 ? "en-us" : "pt-br";
+
+        return {
+          chat,
+          language,
+          posts: [openingPost(chat, stableOpening(language, [], patch))],
+        };
+      }),
+    );
   });
 
   it("treats every ✨ item as new when the folder has no pre-release", () => {
@@ -1021,19 +1016,6 @@ describe("release-announce › the ✨ of the items", () => {
     expect(announcement.posts[1].caption).toBe(
       "Questions arrive with <b>buttons</b> &amp; <code>options</code>.",
     );
-  });
-
-  it("lists the new items of a stable version without the leading ✨", () => {
-    const [, , english] = buildAnnouncements({
-      root: tempRoot(stableFiles()),
-      version: STABLE,
-      repository: REPO,
-    });
-
-    expect(english.posts[0].caption).toContain(
-      "\n\n• Voice messages are <b>transcribed</b>.\n\n",
-    );
-    expect(english.posts[0].caption).not.toContain("• ✨");
   });
 
   it("keeps a ✨ in the middle of the item text", () => {
@@ -1415,43 +1397,6 @@ describe("release-announce › freshness of the ✨ items", () => {
     expect(animationsOf(portuguese)).toEqual([]);
   });
 
-  it("does not post an item without a demo whose text differs only in case and spaces", () => {
-    const [, , english] = buildAt(
-      {
-        [STABLE_FILE]: featuresFile(item("  replies   ARE faster. ", null)),
-        [PRERELEASE_FILE]: featuresFile(item("Replies are faster.", null)),
-      },
-      STABLE,
-    );
-
-    expect(english.posts).toHaveLength(1);
-    expect(english.posts[0].caption).not.toContain("faster");
-  });
-
-  it("lists an item without a demo whose text is new", () => {
-    const [, , english] = buildAt(
-      {
-        [STABLE_FILE]: featuresFile(item("Replies are much faster.", null)),
-        [PRERELEASE_FILE]: featuresFile(item("Replies are faster.", null)),
-      },
-      STABLE,
-    );
-
-    expect(english.posts[0].caption).toContain("• Replies are much faster.");
-  });
-
-  it("does not match an item without a demo to one that has a demo", () => {
-    const [, , english] = buildAt(
-      {
-        [STABLE_FILE]: featuresFile(item("Replies are faster.", null)),
-        [PRERELEASE_FILE]: featuresFile(item("Replies are faster.", GIF_A)),
-      },
-      STABLE,
-    );
-
-    expect(english.posts[0].caption).toContain("• Replies are faster.");
-  });
-
   it("takes the MP4 as the demo of an item that has both, so the GIF alone is not the same demo", () => {
     const [, , english] = buildAt(
       {
@@ -1606,22 +1551,22 @@ describe("release-announce › the Includes block", () => {
     ]);
   });
 
-  it("does not double the blank line when the notes have no summary bullets", () => {
-    const [english] = buildAt(
-      stageFiles({
-        [folderFile("beta.1")]: notesText({ summaryEn: [], summaryPt: [] }),
-      }),
-      BETA,
-    );
-
-    expect(english.posts[0].caption.split("\n").slice(0, 4)).toEqual([
-      `🧪 <b>better-claude-code-telegram ${BETA}</b>`,
-      "",
-      "Includes:",
-      `• v${ALPHA_1}`,
-    ]);
-    expect(english.posts[0].caption).not.toContain("\n\n\n");
-  });
+  it.each([
+    [{ summaryEn: [] }, PRE_EN, "### 📋 Summary in the en-us part"],
+    [{ summaryPt: [] }, PRE_PT, "### 📋 Resumo in the pt-br part"],
+  ])(
+    "throws naming the language when the notes have no summary bullet (%o)",
+    (summary, chat, part) => {
+      expect(() =>
+        buildAt(
+          stageFiles({ [folderFile("beta.1")]: notesText(summary) }),
+          BETA,
+        ),
+      ).toThrow(
+        `the opening of ${chat} has no summary: write at least one bullet under ${part}`,
+      );
+    },
+  );
 
   it("lists no Includes for the first alpha and for the later versions of a stage", () => {
     const files = stageFiles({
@@ -1670,7 +1615,7 @@ describe("release-announce › the Includes block", () => {
     expect(portuguese.posts[0].caption).toContain("Inclui:\n• v");
   });
 
-  it("shows no Includes in the stable news of the pre-release channels", () => {
+  it("lists every pre-release in the opening of a stable version on the pre-release channels too", () => {
     const channels = buildAt(
       stageFiles({
         [STABLE_FILE]: notesText({ features: STABLE_FEATURES }),
@@ -1678,10 +1623,12 @@ describe("release-announce › the Includes block", () => {
       STABLE,
     );
 
-    expect(channels[2].posts[0].caption).not.toContain("Includes:");
-    expect(channels[3].posts[0].caption).not.toContain("Inclui:");
-    expect(channels[2].posts[0].caption).toContain("📝 Release notes");
-    expect(channels[3].posts[0].caption).toContain("📝 Notas da versão");
+    expect(channels[2].posts[0].caption).toBe(
+      stableOpening("en-us", includesOf(ALPHA_1, ALPHA_2, BETA)),
+    );
+    expect(channels[3].posts[0].caption).toBe(
+      stableOpening("pt-br", includesOf(ALPHA_1, ALPHA_2, BETA)),
+    );
   });
 });
 
@@ -2495,27 +2442,8 @@ describe("release-announce › the caption check of the gate", () => {
       notes,
       repository,
     });
-  const noticeItems = (lastLength) => [
-    item("a".repeat(100), null),
-    item("b".repeat(100), null),
-    item("c".repeat(lastLength), null),
-  ];
-  const noticeLength = (lastLength, files = {}) => {
-    const [, , , portuguese] = buildAnnouncements({
-      root: tempRoot({
-        ...files,
-        [STABLE_FILE]: notesText({ features: noticeItems(lastLength) }),
-      }),
-      version: STABLE,
-      repository: REPO,
-    });
-
-    return visibleLengthOf(portuguese.posts[0].caption);
-  };
-  const noticeNotes = (length) =>
-    notesText({
-      features: noticeItems(1 + length - noticeLength(1)),
-    });
+  const NO_SUMMARY = (chat, heading, language) =>
+    `the opening of ${chat} has no summary: write at least one bullet under ${heading} in the ${language} part`;
   const includesLength = (count, records) => {
     const [english] = buildAnnouncements({
       root: tempRoot({
@@ -2568,27 +2496,31 @@ describe("release-announce › the caption check of the gate", () => {
     ).toBeNull();
   });
 
-  it("names the new ✨ items when the notice of a stable passes 1024 characters", () => {
-    expect(problemOf({ version: STABLE, notes: noticeNotes(1025) })).toBe(
-      OVER(PRE_PT, 1025, "list fewer new ✨ items: the stable notice lists 3"),
-    );
-  });
+  it.each([
+    [{ summaryEn: [] }, STABLE_EN, "### 📋 Summary", "en-us"],
+    [{ summaryPt: [] }, STABLE_PT, "### 📋 Resumo", "pt-br"],
+    [{ summaryEn: [], summaryPt: [] }, STABLE_EN, "### 📋 Summary", "en-us"],
+  ])(
+    "names the language when the summary of a stable has no bullet (%o)",
+    (summary, chat, heading, language) => {
+      expect(
+        problemOf({
+          version: STABLE,
+          notes: notesText({ features: [], ...summary }),
+        }),
+      ).toBe(NO_SUMMARY(chat, heading, language));
+    },
+  );
 
-  it("accepts the notice of a stable of exactly 1024 characters", () => {
-    expect(problemOf({ version: STABLE, notes: noticeNotes(1024) })).toBeNull();
-  });
-
-  it("leaves out of the notice the ✨ items an earlier pre-release posted", () => {
-    const earlier = {
-      [PRERELEASE_FILE]: notesText({ features: noticeItems(1) }),
-    };
-
+  it("names the language when the summary of a pre-release has no bullet", () => {
     expect(
-      problemOf({
-        files: earlier,
-        version: STABLE,
-        notes: notesText({ features: noticeItems(1 + 1100 - noticeLength(1)) }),
-      }),
+      problemOf({ version: PRERELEASE, notes: notesText({ summaryPt: [] }) }),
+    ).toBe(NO_SUMMARY(PRE_PT, "### 📋 Resumo", "pt-br"));
+  });
+
+  it("lets a patch stable without pre-releases or ✨ items through with its summary", () => {
+    expect(
+      problemOf({ version: "0.3.1", notes: notesText({ features: [] }) }),
     ).toBeNull();
   });
 
@@ -2687,16 +2619,16 @@ describe("release-announce › the caption check of the gate", () => {
     );
   });
 
-  it("makes the announcement refuse the same notice with the same words", () => {
+  it("makes the announcement refuse the same summary without a bullet with the same words", () => {
     expect(() =>
       buildAnnouncements({
-        root: tempRoot({ [STABLE_FILE]: noticeNotes(1025) }),
+        root: tempRoot({
+          [STABLE_FILE]: notesText({ features: [], summaryPt: [] }),
+        }),
         version: STABLE,
         repository: REPO,
       }),
-    ).toThrow(
-      OVER(PRE_PT, 1025, "list fewer new ✨ items: the stable notice lists 3"),
-    );
+    ).toThrow(NO_SUMMARY(STABLE_PT, "### 📋 Resumo", "pt-br"));
   });
 
   it("makes the announcement refuse the same Includes with the same words", () => {
@@ -2806,7 +2738,7 @@ describe("release-announce › the opening animation", () => {
     ).toThrow(missingFor(STABLE_FILE, STABLE_PT));
   });
 
-  it("throws when only the stable news of a pre-release channel has no opening MP4", () => {
+  it("throws when only a pre-release channel of a stable has no opening MP4", () => {
     expect(() =>
       buildFile(
         STABLE_FILE,
@@ -2832,7 +2764,7 @@ describe("release-announce › the opening animation", () => {
     expect(announcements.map(({ chat }) => chat)).toEqual([PRE_EN, PRE_PT]);
   });
 
-  it("sends the stable news of a pre-release channel as an animation with the MP4 of that channel", () => {
+  it("sends the opening of a stable on a pre-release channel as an animation with the MP4 of that channel", () => {
     const [, , english, portuguese] = buildAnnouncements({
       root: tempRoot(stableFiles()),
       version: STABLE,

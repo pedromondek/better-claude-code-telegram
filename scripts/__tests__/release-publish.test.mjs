@@ -156,7 +156,16 @@ function fakeGithub(state = {}) {
     publish: (published) => calls.push(["publish", published]),
     branchHeadIfAny: (branch) => {
       calls.push(["branchHeadIfAny", branch]);
-      return state.stableHead === undefined ? MERGE : state.stableHead;
+
+      if (state.branchError !== undefined) {
+        throw new Error(state.branchError);
+      }
+
+      const head = { stable: state.stableHead, unstable: state.unstableHead }[
+        branch
+      ];
+
+      return head === undefined ? MERGE : head;
     },
     compare: (base, head) => {
       calls.push(["compare", base, head]);
@@ -422,7 +431,7 @@ describe("the opening captions of a stable version", () => {
       "",
       "### 📋 Summary",
       "",
-      `- ${summary}`,
+      ...(summary === null ? [] : [`- ${summary}`]),
       "",
       "### 💬 Telegram channel",
       "",
@@ -485,14 +494,6 @@ describe("the opening captions of a stable version", () => {
     }
   }
 
-  function noticeNotes(length) {
-    const [, , , base] = visibleOpenings({
-      [folderFile("stable")]: captionNotes({ items: itemsOf(1) }),
-    });
-
-    return captionNotes({ items: itemsOf(1 + length - base) });
-  }
-
   function includesNotes(length) {
     const [base] = visibleOpenings(
       {
@@ -530,20 +531,24 @@ describe("the opening captions of a stable version", () => {
     };
   }
 
-  const NOTICE_OVER = `✗ the opening of ${PRE_PT} has 1025 characters, over the 1024 Telegram takes in a caption: list fewer new ✨ items: the stable notice lists 3`;
+  const NO_SUMMARY =
+    "✗ the opening of @bcct_tips has no summary: write at least one bullet under ### 📋 Summary in the en-us part";
   const INCLUDES_OVER = `✗ the opening of @bcct_tips has 1025 characters, over the 1024 Telegram takes in a caption: the Includes list of ${alphaCount} gathered versions pushes it over: shorten the summary`;
   const stableEnv = { MERGE, COMMIT: RECORD, VERSION: STABLE };
 
-  it("refuses to plan a stable whose notice of new ✨ items passes 1024 characters", () => {
-    const result = runWith(["plan"], withStable(noticeNotes(1025)));
+  it("refuses to plan a stable whose summary has no bullet, naming the language", () => {
+    const result = runWith(
+      ["plan"],
+      withStable(captionNotes({ summary: null, items: itemsOf(1) })),
+    );
 
     expect(result.code).toBe(1);
-    expect(result.err).toEqual([NOTICE_OVER]);
+    expect(result.err).toEqual([NO_SUMMARY]);
     expect(result.outputs).toBe("");
   });
 
-  it("plans a stable whose notice of new ✨ items takes exactly 1024 characters", () => {
-    const result = runWith(["plan"], withStable(noticeNotes(1024)));
+  it("plans a stable without ✨ items whose summary has a bullet", () => {
+    const result = runWith(["plan"], withStable(captionNotes({})));
 
     expect(result.err).toEqual([]);
     expect(result.code).toBe(0);
@@ -578,16 +583,25 @@ describe("the opening captions of a stable version", () => {
     expect(checksums()).toBe(before);
   });
 
-  it("refuses to publish a stable whose opening passes 1024 characters", () => {
-    const { state } = withStable(noticeNotes(1025));
+  it("refuses to publish a stable whose summary has no bullet", () => {
+    const { state } = withStable(captionNotes({ summary: null }));
     const result = runWith(["release", "dist"], {
       env: { ...stableEnv, PRERELEASE: "false" },
       state,
     });
 
     expect(result.code).toBe(1);
-    expect(result.err).toEqual([NOTICE_OVER]);
+    expect(result.err).toEqual([NO_SUMMARY]);
     expect(result.calls.some(([name]) => name === "createDraft")).toBe(false);
+  });
+
+  it("refuses to record a stable whose summary has no bullet", () => {
+    const { state } = withStable(captionNotes({ summary: null }));
+    const result = runWith(["record", "dist"], { env: stableEnv, state });
+
+    expect(result.code).toBe(1);
+    expect(result.err).toEqual([NO_SUMMARY]);
+    expect(result.calls.some(([name]) => name === "commitFiles")).toBe(false);
   });
 });
 
@@ -902,20 +916,151 @@ describe("stable", () => {
       readFileSync(join(ROOT, "rust/crates/bcct/src/install.rs"), "utf8"),
     ).toContain('const STABLE_REF: &str = "stable";');
   });
+
+  it("never reads unstable, which moves on its own command", () => {
+    const result = runWith(["stable"], {
+      env: stableEnv,
+      state: { stableHead: OLD, unstableHead: OLD },
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).not.toContainEqual(["branchHeadIfAny", "unstable"]);
+  });
 });
 
-describe("run", () => {
-  it.each([[[]], [["record"]], [["release"]], [["stable", "x"]], [["nope"]]])(
-    "a usage error exits 2 (%j)",
-    (args) => {
-      const result = runWith(args);
+describe("unstable", () => {
+  const OLD = "c".repeat(40);
+  const NEWER = "d".repeat(40);
+  const unstableEnv = (version) => ({ VERSION: version, COMMIT: RECORD });
+  const moves = (calls) =>
+    calls.filter(([name]) => name === "createBranch" || name === "moveBranch");
 
-      expect(result.code).toBe(2);
-      expect(result.err).toEqual([
-        "usage: npm run release:publish -- plan | record <assets folder> | release <assets folder> | stable",
+  it.each(["0.2.0-alpha.1", "0.2.0-beta.1", "0.2.0-rc.1", "0.2.0"])(
+    "moves unstable forward to the verified record of v%s, only after checking that unstable is behind it",
+    (version) => {
+      const result = runWith(["unstable"], {
+        env: unstableEnv(version),
+        state: { unstableHead: OLD, stableHead: NEWER },
+      });
+
+      expect(result.code).toBe(0);
+      expect(result.calls).toContainEqual(["branchHeadIfAny", "unstable"]);
+      expect(result.calls).not.toContainEqual(["branchHeadIfAny", "stable"]);
+      expect(result.calls).toContainEqual(["compare", OLD, RECORD]);
+      expect(moves(result.calls)).toEqual([["moveBranch", "unstable", RECORD]]);
+      expect(result.out).toEqual([
+        `✓ unstable moved from ccccccc to bbbbbbb, the record of v${version}`,
       ]);
     },
   );
+
+  it("creates unstable at the record when the first version finds no unstable branch", () => {
+    const result = runWith(["unstable"], {
+      env: unstableEnv(VERSION),
+      state: { unstableHead: null },
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.calls.some(([name]) => name === "compare")).toBe(false);
+    expect(moves(result.calls)).toEqual([["createBranch", "unstable", RECORD]]);
+    expect(result.out).toEqual([
+      `✓ unstable created at bbbbbbb, the record of v${VERSION}`,
+    ]);
+  });
+
+  it("leaves unstable alone when it already is at the record, so a re-run goes through", () => {
+    const result = runWith(["unstable"], {
+      env: unstableEnv(VERSION),
+      state: { unstableHead: RECORD },
+    });
+
+    expect(result.code).toBe(0);
+    expect(moves(result.calls)).toEqual([]);
+    expect(result.calls.some(([name]) => name === "compare")).toBe(false);
+    expect(result.out).toEqual([
+      `✓ unstable is already at bbbbbbb, the record of v${VERSION}`,
+    ]);
+  });
+
+  it("leaves unstable on a newer version that already passed the record, never moving it back", () => {
+    const result = runWith(["unstable"], {
+      env: unstableEnv(VERSION),
+      state: { unstableHead: NEWER, compareStatus: "behind" },
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toContainEqual(["compare", NEWER, RECORD]);
+    expect(moves(result.calls)).toEqual([]);
+    expect(result.out).toEqual([
+      `✓ unstable at ddddddd is already past bbbbbbb, the record of v${VERSION}, and never moves back`,
+    ]);
+    expect(result.err).toEqual([]);
+  });
+
+  it.each(["diverged", "identical"])(
+    "refuses to move unstable when the record is neither ahead of it nor behind it (%s)",
+    (status) => {
+      const result = runWith(["unstable"], {
+        env: unstableEnv(VERSION),
+        state: { unstableHead: OLD, compareStatus: status },
+      });
+
+      expect(result.code).toBe(1);
+      expect(moves(result.calls)).toEqual([]);
+      expect(result.out).toEqual([]);
+      expect(result.err).toEqual([
+        `✗ unstable at ccccccc is not behind bbbbbbb, the record of v${VERSION} (the compare says ${status}): unstable only moves forward, so find what moved it`,
+      ]);
+    },
+  );
+
+  it("fails without moving when GitHub does not answer for unstable", () => {
+    const result = runWith(["unstable"], {
+      env: unstableEnv(VERSION),
+      state: { branchError: "gh api of unstable failed: HTTP 502" },
+    });
+
+    expect(result.code).toBe(1);
+    expect(moves(result.calls)).toEqual([]);
+    expect(result.err).toEqual(["✗ gh api of unstable failed: HTTP 502"]);
+  });
+
+  it.each(["", "next"])(
+    "refuses the invalid version %j before reading unstable",
+    (version) => {
+      const result = runWith(["unstable"], { env: unstableEnv(version) });
+
+      expect(result.code).toBe(1);
+      expect(result.calls.some(([name]) => name === "branchHeadIfAny")).toBe(
+        false,
+      );
+      expect(result.err).toEqual([`✗ invalid version: ${version}`]);
+    },
+  );
+
+  it("names the branch that the setup registers for the unstable update mode", () => {
+    expect(
+      readFileSync(join(ROOT, "rust/crates/bcct/src/install.rs"), "utf8"),
+    ).toContain('const UNSTABLE_REF: &str = "unstable";');
+  });
+});
+
+describe("run", () => {
+  it.each([
+    [[]],
+    [["record"]],
+    [["release"]],
+    [["stable", "x"]],
+    [["unstable", "x"]],
+    [["nope"]],
+  ])("a usage error exits 2 (%j)", (args) => {
+    const result = runWith(args);
+
+    expect(result.code).toBe(2);
+    expect(result.err).toEqual([
+      "usage: npm run release:publish -- plan | record <assets folder> | release <assets folder> | stable | unstable",
+    ]);
+  });
 
   it("keeps the notes record out of prettier and typos, since the release commits it through the API as the literal notes of the pull request, pt-br included", () => {
     expect(readFileSync(join(ROOT, ".prettierignore"), "utf8")).toMatch(
