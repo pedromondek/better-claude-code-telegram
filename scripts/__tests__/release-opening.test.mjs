@@ -4,7 +4,9 @@ import {
   openingChannels,
   openingLines,
   openingMedia,
+  mediaUrls,
   openingProblem,
+  privateMediaProblem,
   urlExtension,
 } from "../release-opening.mjs";
 import { recordedOpeningRender as render } from "./fixtures/opening-renders.mjs";
@@ -608,5 +610,124 @@ describe("release-opening › problem", () => {
     );
 
     expect(openingProblem(notes, PRERELEASE, render)).toBeNull();
+  });
+});
+
+describe("release-opening › public media", () => {
+  const ITEM_NOTES = notesWith(
+    IMAGE,
+    comment(PRE_EN, MP4("pre-en")),
+    comment(PRE_PT, MP4("pre-pt")),
+    "- ✨ **Buttons.** One button per option.",
+    "",
+    `  ![Buttons](${MP4("item-gif")})`,
+    `  <!-- telegram: ${MP4("item-en")} -->`,
+    "- ✨ **Botões.** Um botão por opção.",
+    "",
+    `  ![Botões](${MP4("item-gif")})`,
+    `  <!-- telegram: ${MP4("item-pt")} -->`,
+  );
+  const ALL = [
+    MP4("gif-en"),
+    MP4("pre-en"),
+    MP4("pre-pt"),
+    MP4("item-gif"),
+    MP4("item-en"),
+    MP4("item-pt"),
+  ];
+
+  it("lists every media of the notes once, in order", () => {
+    expect(mediaUrls(ITEM_NOTES)).toEqual(ALL);
+  });
+
+  it("leaves out the empty openings and the plain links", () => {
+    const notes = notesWith(
+      comment(PRE_EN),
+      "[Release](https://github.com/pedromondek/better-claude-code-telegram/releases)",
+    );
+
+    expect(mediaUrls(notes)).toEqual([]);
+  });
+
+  it("lists a media that is not an https URL too", () => {
+    const notes = notesWith(
+      "  ![local](./demo.gif)",
+      "  <!-- telegram: http://example.com/a.mp4 -->",
+    );
+
+    expect(mediaUrls(notes)).toEqual([
+      "./demo.gif",
+      "http://example.com/a.mp4",
+    ]);
+  });
+
+  it("names every media that is not an https URL before asking any", () => {
+    const asked = [];
+    const notes = notesWith(
+      IMAGE,
+      "  ![local](./demo.gif)",
+      "  <!-- telegram: http://example.com/a.mp4 -->",
+    );
+
+    expect(
+      privateMediaProblem(notes, (url) => {
+        asked.push(url);
+
+        return 200;
+      }),
+    ).toBe(
+      [
+        "2 media of the notes are not an https URL, which the announcement cannot download without a login:",
+        "  ./demo.gif",
+        "  http://example.com/a.mp4",
+        "  attach each one with /release-notes, so it gets an https URL",
+      ].join("\n"),
+    );
+    expect(asked).toEqual([]);
+  });
+
+  it("names a single media that is not an https URL in the singular", () => {
+    expect(
+      privateMediaProblem(notesWith("  ![local](./demo.gif)"), () => 200),
+    ).toMatch(/^1 media of the notes is not an https URL/u);
+  });
+
+  it("lets notes through when every media answers without a login", () => {
+    const asked = [];
+
+    expect(
+      privateMediaProblem(ITEM_NOTES, (url) => {
+        asked.push(url);
+
+        return 200;
+      }),
+    ).toBeNull();
+    expect(asked).toEqual(ALL);
+  });
+
+  it("takes a partial answer as public", () => {
+    expect(privateMediaProblem(ITEM_NOTES, () => 206)).toBeNull();
+  });
+
+  it("names every media that answers otherwise, with the fix", () => {
+    const statuses = { [MP4("pre-pt")]: 404, [MP4("item-en")]: 0 };
+
+    expect(privateMediaProblem(ITEM_NOTES, (url) => statuses[url] ?? 200)).toBe(
+      [
+        "2 media of the notes do not answer without a login, and the announcement downloads them that way:",
+        `  ${MP4("pre-pt")} (404)`,
+        `  ${MP4("item-en")} (no answer)`,
+        "  GitHub keeps an attachment private until a published comment or description shows it: run npm run release:pr -- show-media with the pull request in PR_NUMBER, then edit the description to run this check again",
+      ].join("\n"),
+    );
+  });
+
+  it.each([
+    [199, "199"],
+    [300, "300"],
+  ])("takes %i as not public", (status, shown) => {
+    expect(privateMediaProblem(IMAGE, () => status)).toContain(
+      `1 media of the notes does not answer without a login, and the announcement downloads it that way:\n  ${MP4("gif-en")} (${shown})`,
+    );
   });
 });

@@ -31,6 +31,10 @@ const MARKDOWN_IMAGE_ATTRIBUTES = new Set([
 ]);
 const MARKDOWN_IMAGE_PLACES = new Set(["p", "p>a"]);
 const SECURE_URL = /^https:\/\//u;
+const MEDIA_REFERENCE =
+  /!\[[^\]]*\]\(([^)\s]+)\)|<!--\s*(?:telegram|opening\s+@\w+):\s*(\S+?)\s*-->/gu;
+const PUBLIC_STATUS = { from: 200, to: 299 };
+export const SHOW_MEDIA_COMMAND = "npm run release:pr -- show-media";
 const OPENING_EXTENSION = ".mp4";
 const TOP_IMAGE_EXTENSION = ".gif";
 
@@ -190,4 +194,63 @@ export function openingProblem(notes, version, render) {
   }
 
   return null;
+}
+
+export function mediaUrls(notes) {
+  return [
+    ...new Set(
+      [...notes.matchAll(MEDIA_REFERENCE)].map(
+        ([, image, comment]) => image ?? comment,
+      ),
+    ),
+  ];
+}
+
+export function isPublicStatus(status) {
+  return status >= PUBLIC_STATUS.from && status <= PUBLIC_STATUS.to;
+}
+
+export function privateMedia(urls, statusOf) {
+  return urls.flatMap((url) => {
+    const status = statusOf(url);
+
+    return isPublicStatus(status) ? [] : [{ url, status }];
+  });
+}
+
+export function shownStatus(status) {
+  return status === 0 ? "no answer" : String(status);
+}
+
+export function secureMediaUrls(urls) {
+  return urls.filter((url) => SECURE_URL.test(url));
+}
+
+export function privateMediaProblem(notes, statusOf) {
+  const urls = mediaUrls(notes);
+  const insecure = urls.filter((url) => !SECURE_URL.test(url));
+
+  if (insecure.length > 0) {
+    const single = insecure.length === 1;
+
+    return [
+      `${insecure.length} media of the notes ${single ? "is" : "are"} not an https URL, which the announcement cannot download without a login:`,
+      ...insecure.map((url) => `  ${url}`),
+      "  attach each one with /release-notes, so it gets an https URL",
+    ].join("\n");
+  }
+
+  const hidden = privateMedia(urls, statusOf);
+
+  if (hidden.length === 0) {
+    return null;
+  }
+
+  const one = hidden.length === 1;
+
+  return [
+    `${hidden.length} media of the notes ${one ? "does" : "do"} not answer without a login, and the announcement downloads ${one ? "it" : "them"} that way:`,
+    ...hidden.map(({ url, status }) => `  ${url} (${shownStatus(status)})`),
+    `  GitHub keeps an attachment private until a published comment or description shows it: run ${SHOW_MEDIA_COMMAND} with the pull request in PR_NUMBER, then edit the description to run this check again`,
+  ].join("\n");
 }

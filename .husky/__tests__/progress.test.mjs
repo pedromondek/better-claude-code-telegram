@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,6 +9,7 @@ import { HUSKY_HOOK_ARGS } from "./support/husky-hook.mjs";
 const PROGRESS = join(import.meta.dirname, "..", "lib", "progress.sh");
 const LABEL = "typecheck...";
 const SLOW_TICK_SECONDS = 30;
+const FAST_FRAME_SECONDS = "0.05";
 
 const hasUtilLinuxScript =
   spawnSync("script", ["--version"], { encoding: "utf8" }).stdout?.includes(
@@ -59,7 +60,10 @@ function runInTerminal(
       `stty cols ${columns}; sh -e ${stepScript(childExitCode, seconds, count)}`,
       "/dev/null",
     ],
-    { encoding: "utf8" },
+    {
+      encoding: "utf8",
+      env: { ...process.env, PROGRESS_FRAME_SECONDS: FAST_FRAME_SECONDS },
+    },
   ).stdout;
 }
 
@@ -272,7 +276,13 @@ describe("wait_step", () => {
     });
 
     it("returns the code of the step when it fails", () => {
-      expect(runInTerminal(3)).toMatch(/^code=3\r?$/m);
+      expect(runInTerminal(3, { seconds: 0.1 })).toMatch(/^code=3\r?$/m);
+    });
+
+    it("draws a frame every 0.2 s by default and every PROGRESS_FRAME_SECONDS when set", () => {
+      expect(readFileSync(PROGRESS, "utf8")).toContain(
+        'sleep "${PROGRESS_FRAME_SECONDS:-0.2}"',
+      );
     });
 
     it("with a progress file, animates done/total, the percentage and the bar after the time", () => {
