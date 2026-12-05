@@ -20,7 +20,15 @@ import {
   notesSkeleton,
   withoutComments,
 } from "./release-notes-layout.mjs";
-import { TOP_IMAGE, openingProblem } from "./release-opening.mjs";
+import {
+  TOP_IMAGE,
+  mediaUrls,
+  openingProblem,
+  privateMedia,
+  privateMediaProblem,
+  secureMediaUrls,
+  shownStatus,
+} from "./release-opening.mjs";
 import { NPM_REGISTRY } from "./release.constants.mjs";
 import {
   STAGES,
@@ -42,7 +50,13 @@ const BASE_BRANCH = "main";
 const NOTES_CHECK = "Release notes";
 const MARKERS_PROBLEM = `the description needs the notes between one ${NOTES_START} and one ${NOTES_END}`;
 const USAGE =
-  "usage: npm run release:pr -- plan|prepare <alpha|beta|rc|stable|version> | check-version (branch in PR_BRANCH) | check-notes (description in PR_BODY, branch in PR_BRANCH)";
+  "usage: npm run release:pr -- plan|prepare <alpha|beta|rc|stable|version> | check-version (branch in PR_BRANCH) | check-notes (description in PR_BODY, branch in PR_BRANCH) | show-media (pull request in PR_NUMBER)";
+const PULL_REQUEST_NUMBER = /^\d+$/u;
+const MEDIA_CHECKS = 12;
+const MEDIA_WAIT_MS = 5000;
+const HIDDEN_HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/gu;
+const MEDIA_COMMENT_HEAD =
+  "The media of the release notes, shown here so GitHub serves them without a login to the announcement:";
 const RELEASE_BRANCH = /^release\/v(.+)$/u;
 const APPROVAL_WAIT = "waits for your approval in Review deployments";
 const APPROVAL_SKIP = "opens the pull request without approval";
@@ -121,7 +135,7 @@ export function notesFrom(body) {
 export function notesProblem(
   body,
   version,
-  { root, repository = REPOSITORY, render } = {},
+  { root, repository = REPOSITORY, render, statusOf } = {},
 ) {
   const notes = markedNotes(body);
 
@@ -141,13 +155,92 @@ export function notesProblem(
     return `the notes have no ${PORTUGUESE_BLOCK} block: write them with /release-notes`;
   }
 
-  const problem = openingProblem(notes, version, render);
+  const problem =
+    openingProblem(notes, version, render) ??
+    (statusOf === undefined ? null : privateMediaProblem(notes, statusOf));
 
   if (problem !== null || root === undefined) {
     return problem;
   }
 
   return captionsProblem({ root, version, notes, repository });
+}
+
+export function mediaStatus(execFile) {
+  return (url) => {
+    try {
+      return Number(
+        execFile(
+          "curl",
+          [
+            "--disable",
+            "--globoff",
+            "--silent",
+            "--location",
+            "--range",
+            "0-0",
+            "--max-time",
+            "30",
+            "--output",
+            "/dev/null",
+            "--write-out",
+            "%{http_code}",
+            url,
+          ],
+          { encoding: "utf8" },
+        ),
+      );
+    } catch {
+      return 0;
+    }
+  };
+}
+
+function stillPrivate(urls, statusOf, wait) {
+  let hidden = privateMedia(urls, statusOf);
+
+  for (let check = 1; check < MEDIA_CHECKS && hidden.length > 0; check += 1) {
+    wait(MEDIA_WAIT_MS);
+    hidden = privateMedia(
+      hidden.map(({ url }) => url),
+      statusOf,
+    );
+  }
+
+  return hidden;
+}
+
+export function showMedia({ number, github, statusOf, wait }) {
+  const body = github.pullRequestBody(number);
+  const urls = secureMediaUrls(mediaUrls(notesFrom(body)));
+  const shown = [body, ...github.pullRequestComments(number)]
+    .map((text) => text.replaceAll(HIDDEN_HTML_COMMENT, ""))
+    .join("\n");
+  const unshown = urls.filter((url) => !shown.includes(url));
+
+  if (unshown.length > 0) {
+    github.commentPullRequest(
+      number,
+      [MEDIA_COMMENT_HEAD, ...unshown.flatMap((url) => ["", url])].join("\n"),
+    );
+  }
+
+  const left = stillPrivate(urls, statusOf, wait);
+
+  if (left.length > 0) {
+    const one = left.length === 1;
+
+    throw new Error(
+      [
+        `${left.length} media still ${one ? "does" : "do"} not answer without a login after the comment on #${number}:`,
+        ...left.map(({ url, status }) => `  ${url} (${shownStatus(status)})`),
+      ].join("\n"),
+    );
+  }
+
+  return unshown.length === 0
+    ? `the ${urls.length} media of #${number} are shown in a comment and answer without a login`
+    : `${unshown.length} media are shown in a new comment of #${number}, and the ${urls.length} answer without a login`;
 }
 
 function targetVersion(root, target, bumped) {
@@ -322,7 +415,20 @@ function attempt(action, err) {
 
 export function run(
   args,
-  { root, env, head, bumped, notes, released, github, render, out, err },
+  {
+    root,
+    env,
+    head,
+    bumped,
+    notes,
+    released,
+    github,
+    render,
+    statusOf,
+    wait,
+    out,
+    err,
+  },
 ) {
   const [command, value, ...rest] = args;
   const warn = (warnings) => {
@@ -399,6 +505,7 @@ export function run(
           root,
           repository: env.GH_REPO || REPOSITORY,
           render,
+          statusOf,
         },
       );
 
@@ -407,6 +514,18 @@ export function run(
       }
 
       out("✓ the release notes are written");
+
+      return 0;
+    }, err);
+  }
+
+  if (
+    command === "show-media" &&
+    value === undefined &&
+    PULL_REQUEST_NUMBER.test(env.PR_NUMBER ?? "")
+  ) {
+    return attempt(() => {
+      out(`✓ ${showMedia({ number: env.PR_NUMBER, github, statusOf, wait })}`);
 
       return 0;
     }, err);
@@ -468,6 +587,22 @@ const githubCli = {
         },
       }),
     );
+  },
+  pullRequestBody: (number) =>
+    gh(["pr", "view", number, "--json", "body", "--jq", ".body"]),
+  pullRequestComments: (number) =>
+    JSON.parse(
+      gh([
+        "api",
+        "--paginate",
+        "--slurp",
+        `repos/{owner}/{repo}/issues/${number}/comments`,
+      ]),
+    )
+      .flat()
+      .map(({ body }) => body),
+  commentPullRequest: (number, body) => {
+    gh(["pr", "comment", number, "--body-file", "-"], body);
   },
   openPullRequest: ({ base, head, title, body }) =>
     gh(
@@ -567,6 +702,9 @@ if (import.meta.main) {
           ),
         github: githubCli,
         render: markdownRenderer(execFileSync),
+        statusOf: mediaStatus(execFileSync),
+        wait: (ms) =>
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
         out: (line) => console.log(line),
         err: (line) => console.error(line),
       });

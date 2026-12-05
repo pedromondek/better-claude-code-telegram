@@ -22,6 +22,7 @@ import {
   legendAlert,
   updateAlert,
 } from "../release-notes-layout.mjs";
+import { mediaUrls } from "../release-opening.mjs";
 import { ANNOUNCE_CHANNELS } from "../release.constants.mjs";
 import { visibleLengthOf } from "./fixtures/visible-length.mjs";
 
@@ -734,6 +735,42 @@ describe("release-announce › notes", () => {
       video: null,
       ...NO_EXTRAS,
     });
+  });
+
+  it.each([
+    ["angle brackets", `![demo](<${GIF_C}>)`],
+    ["a title", `![demo](${GIF_C} "Demo")`],
+    ["angle brackets and a title", `![demo](<${GIF_C}> 'Demo')`],
+  ])(
+    "takes the GIF of an image line written with %s, as the notes check reads it",
+    (_case, image) => {
+      const text = notesText().replace(
+        `- ✨ ${NOTICE.en}`,
+        `- ✨ ${NOTICE.en}\n\n  ${image}\n\n  More about it.`,
+      );
+
+      expect(parseNotes(text, PRERELEASE_FILE)["en-us"].features[1]).toEqual({
+        text: `✨ ${NOTICE.en}`,
+        gif: GIF_C,
+        video: null,
+        ...NO_EXTRAS,
+        paragraphs: ["More about it."],
+      });
+      expect(mediaUrls(text)).toContain(GIF_C);
+    },
+  );
+
+  it("takes the whole GIF of an image line with balanced parentheses, as the notes check reads it", () => {
+    const gif = "https://example.com/demo(v2).gif";
+    const text = notesText().replace(
+      `- ✨ ${NOTICE.en}`,
+      `- ✨ ${NOTICE.en}\n\n  ![demo](${gif})`,
+    );
+
+    expect(parseNotes(text, PRERELEASE_FILE)["en-us"].features[1].gif).toBe(
+      gif,
+    );
+    expect(mediaUrls(text)).toContain(gif);
   });
 
   it("takes no GIF from an image line indented by a single space", () => {

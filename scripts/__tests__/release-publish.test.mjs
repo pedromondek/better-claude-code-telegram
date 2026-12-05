@@ -178,7 +178,10 @@ function fakeGithub(state = {}) {
   return { github, calls };
 }
 
-function runWith(args, { env = {}, state, released } = {}) {
+function runWith(
+  args,
+  { env = {}, state, released, statusOf = () => 200 } = {},
+) {
   const { github, calls } = fakeGithub(state);
   const out = [];
   const err = [];
@@ -189,6 +192,7 @@ function runWith(args, { env = {}, state, released } = {}) {
     github,
     released: () => released ?? { versions: ["0.1.0"], warnings: [] },
     render: recordedOpeningRender,
+    statusOf,
     out: (line) => out.push(line),
     err: (line) => err.push(line),
   });
@@ -281,6 +285,17 @@ describe("plan", () => {
     expect(result.out).toEqual([
       `✓ v${VERSION} from #12, built at ${MERGE.slice(0, 7)}`,
     ]);
+  });
+
+  it("refuses notes whose media do not answer without a login", () => {
+    project();
+
+    const result = runWith(["plan"], { statusOf: () => 404 });
+
+    expect(result.code).toBe(1);
+    expect(result.err[0]).toMatch(
+      /^✗ \d+ media of the notes do(?:es)? not answer without a login/u,
+    );
   });
 
   it("marks only a stable version as the latest release", () => {
@@ -663,6 +678,21 @@ describe("record", () => {
     expect(result.outputs).toBe(`commit=${RECORD}\n`);
   });
 
+  it("refuses to commit notes whose media do not answer without a login", () => {
+    project();
+
+    const result = runWith(["record", "dist"], {
+      env: { MERGE, VERSION },
+      statusOf: () => 404,
+    });
+
+    expect(result.code).toBe(1);
+    expect(result.err[0]).toMatch(
+      /^✗ \d+ media of the notes do(?:es)? not answer without a login/u,
+    );
+    expect(result.calls.some(([name]) => name === "commitFiles")).toBe(false);
+  });
+
   it("checks main again right before the commit and refuses when it moved", () => {
     project();
 
@@ -717,6 +747,21 @@ describe("record", () => {
 
 describe("release", () => {
   const env = { COMMIT: RECORD, VERSION, PRERELEASE: "true" };
+
+  it("refuses to create the Release when a media of the notes does not answer without a login", () => {
+    project();
+
+    const result = runWith(["release", "dist"], {
+      env,
+      statusOf: () => 404,
+    });
+
+    expect(result.code).toBe(1);
+    expect(result.err[0]).toMatch(
+      /^✗ \d+ media of the notes do(?:es)? not answer without a login/u,
+    );
+    expect(result.calls.some(([name]) => name === "createDraft")).toBe(false);
+  });
 
   it("creates the draft at the recorded commit with every asset, then publishes it", () => {
     project();

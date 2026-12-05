@@ -31,6 +31,17 @@ const MARKDOWN_IMAGE_ATTRIBUTES = new Set([
 ]);
 const MARKDOWN_IMAGE_PLACES = new Set(["p", "p>a"]);
 const SECURE_URL = /^https:\/\//u;
+const IMAGE_REFERENCE = String.raw`!\[[^\]]*\]\(\s*(?:<([^<>\n]*)>|((?:\\\S|\\(?!\S)|[^()\s\\]|\((?:\\\S|\\(?!\S)|[^()\s\\]|\([^()\s]*\))*\))+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)`;
+const MEDIA_REFERENCE = new RegExp(
+  String.raw`${IMAGE_REFERENCE}|<!--\s*(?:telegram|opening\s+@\w+):\s*(\S+?)\s*-->`,
+  "gu",
+);
+export const IMAGE_LINE = new RegExp(
+  String.raw`^ {2,}${IMAGE_REFERENCE}\s*$`,
+  "u",
+);
+const PUBLIC_STATUS = { from: 200, to: 299 };
+export const SHOW_MEDIA_COMMAND = "npm run release:pr -- show-media";
 const OPENING_EXTENSION = ".mp4";
 const TOP_IMAGE_EXTENSION = ".gif";
 
@@ -190,4 +201,72 @@ export function openingProblem(notes, version, render) {
   }
 
   return null;
+}
+
+export function imageDestination([, angled, bare]) {
+  return angled ?? bare;
+}
+
+export function mediaUrls(notes) {
+  return [
+    ...new Set([
+      ...[...notes.matchAll(MEDIA_REFERENCE)].map(
+        ([, angled, bare, comment]) => angled ?? bare ?? comment,
+      ),
+      ...notes
+        .split("\n")
+        .map((line) => IMAGE_LINE.exec(line))
+        .filter((image) => image !== null)
+        .map(imageDestination),
+    ]),
+  ];
+}
+
+export function isPublicStatus(status) {
+  return status >= PUBLIC_STATUS.from && status <= PUBLIC_STATUS.to;
+}
+
+export function privateMedia(urls, statusOf) {
+  return urls.flatMap((url) => {
+    const status = statusOf(url);
+
+    return isPublicStatus(status) ? [] : [{ url, status }];
+  });
+}
+
+export function shownStatus(status) {
+  return status === 0 ? "no answer" : String(status);
+}
+
+export function secureMediaUrls(urls) {
+  return urls.filter((url) => SECURE_URL.test(url));
+}
+
+export function privateMediaProblem(notes, statusOf) {
+  const urls = mediaUrls(notes);
+  const insecure = urls.filter((url) => !SECURE_URL.test(url));
+
+  if (insecure.length > 0) {
+    const single = insecure.length === 1;
+
+    return [
+      `${insecure.length} media of the notes ${single ? "is" : "are"} not an https URL, which the announcement cannot download without a login:`,
+      ...insecure.map((url) => `  ${url}`),
+      "  attach each one with /release-notes, so it gets an https URL",
+    ].join("\n");
+  }
+
+  const hidden = privateMedia(urls, statusOf);
+
+  if (hidden.length === 0) {
+    return null;
+  }
+
+  const one = hidden.length === 1;
+
+  return [
+    `${hidden.length} media of the notes ${one ? "does" : "do"} not answer without a login, and the announcement downloads ${one ? "it" : "them"} that way:`,
+    ...hidden.map(({ url, status }) => `  ${url} (${shownStatus(status)})`),
+    `  GitHub keeps an attachment private until a published comment or description shows it: run ${SHOW_MEDIA_COMMAND} with the pull request in PR_NUMBER, then edit the description to run this check again`,
+  ].join("\n");
 }

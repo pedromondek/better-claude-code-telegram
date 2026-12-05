@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  IMAGE_LINE,
   openingChannels,
   openingLines,
   openingMedia,
+  mediaUrls,
   openingProblem,
+  privateMediaProblem,
   urlExtension,
 } from "../release-opening.mjs";
 import { recordedOpeningRender as render } from "./fixtures/opening-renders.mjs";
@@ -608,5 +611,225 @@ describe("release-opening › problem", () => {
     );
 
     expect(openingProblem(notes, PRERELEASE, render)).toBeNull();
+  });
+});
+
+describe("release-opening › public media", () => {
+  const ITEM_NOTES = notesWith(
+    IMAGE,
+    comment(PRE_EN, MP4("pre-en")),
+    comment(PRE_PT, MP4("pre-pt")),
+    "- ✨ **Buttons.** One button per option.",
+    "",
+    `  ![Buttons](${MP4("item-gif")})`,
+    `  <!-- telegram: ${MP4("item-en")} -->`,
+    "- ✨ **Botões.** Um botão por opção.",
+    "",
+    `  ![Botões](${MP4("item-gif")})`,
+    `  <!-- telegram: ${MP4("item-pt")} -->`,
+  );
+  const ALL = [
+    MP4("gif-en"),
+    MP4("pre-en"),
+    MP4("pre-pt"),
+    MP4("item-gif"),
+    MP4("item-en"),
+    MP4("item-pt"),
+  ];
+
+  it("lists every media of the notes once, in order", () => {
+    expect(mediaUrls(ITEM_NOTES)).toEqual(ALL);
+  });
+
+  it("leaves out the empty openings and the plain links", () => {
+    const notes = notesWith(
+      comment(PRE_EN),
+      "[Release](https://github.com/pedromondek/better-claude-code-telegram/releases)",
+    );
+
+    expect(mediaUrls(notes)).toEqual([]);
+  });
+
+  it("lists a media that is not an https URL too", () => {
+    const notes = notesWith(
+      "  ![local](./demo.gif)",
+      "  <!-- telegram: http://example.com/a.mp4 -->",
+    );
+
+    expect(mediaUrls(notes)).toEqual([
+      "./demo.gif",
+      "http://example.com/a.mp4",
+    ]);
+  });
+
+  it.each([
+    ["a title", `![v${PRERELEASE}](${MP4("gif-en")} "Opening")`],
+    ["a single-quoted title", `![v${PRERELEASE}](${MP4("gif-en")} 'Opening')`],
+    ["angle brackets", `![v${PRERELEASE}](<${MP4("gif-en")}>)`],
+    [
+      "angle brackets and a title",
+      `![v${PRERELEASE}](<${MP4("gif-en")}> "Opening")`,
+    ],
+  ])("takes the URL of an image written with %s", (_case, image) => {
+    expect(mediaUrls(notesWith(image))).toEqual([MP4("gif-en")]);
+  });
+
+  it("asks the GIF on top written with a title and names it when private", () => {
+    const notes = notesWith(`![v${PRERELEASE}](${MP4("gif-en")} "Opening")`);
+
+    expect(privateMediaProblem(notes, () => 403)).toContain(
+      `  ${MP4("gif-en")} (403)`,
+    );
+  });
+
+  it("takes an image in angle brackets as an https URL", () => {
+    expect(
+      privateMediaProblem(
+        notesWith(`![v${PRERELEASE}](<${MP4("gif-en")}>)`),
+        () => 206,
+      ),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["balanced parentheses", "https://example.com/demo(v2).gif", ""],
+    ["nested parentheses", "https://example.com/a((b)).gif", ""],
+    [
+      "balanced parentheses and a title",
+      "https://example.com/demo(v2).gif",
+      ' "Demo"',
+    ],
+  ])("takes the whole URL of an image with %s", (_case, url, title) => {
+    expect(mediaUrls(notesWith(`  ![demo](${url}${title})`))).toEqual([url]);
+  });
+
+  it("takes no image whose parentheses do not balance", () => {
+    expect(
+      mediaUrls(notesWith("  ![demo](https://example.com/a(b.gif)")),
+    ).toEqual([]);
+  });
+
+  it("asks every image the announcement reads line by line, even after a title left open", () => {
+    const notes = notesWith(
+      `  ![a](${MP4("open")} (Title`,
+      `  ![b](${MP4("next-line")} (t))`,
+    );
+
+    expect(mediaUrls(notes)).toContain(MP4("next-line"));
+    expect(
+      privateMediaProblem(notes, (url) =>
+        url === MP4("next-line") ? 404 : 206,
+      ),
+    ).toContain(`  ${MP4("next-line")} (404)`);
+  });
+
+  it("names as not https an image on the line after a title left open", () => {
+    const notes = notesWith(
+      `  ![a](${MP4("open")} "open`,
+      `  ![b](http://example.com/b.gif '")')`,
+    );
+
+    expect(privateMediaProblem(notes, () => 206)).toContain(
+      "http://example.com/b.gif",
+    );
+  });
+
+  it.each([
+    ["escaped parentheses", String.raw`\(\)`],
+    ["escaped parentheses the other way", String.raw`\)\(`],
+    ["open parentheses", "("],
+    ["backslashes", "\\"],
+  ])(
+    "reads a long image line of %s that never closes in linear time",
+    (_case, unit) => {
+      const line = `  ![a](https://example.com/${unit.repeat(5000)}x`;
+      const start = performance.now();
+
+      expect(IMAGE_LINE.test(line)).toBe(false);
+      expect(mediaUrls(line)).toEqual([]);
+      expect(performance.now() - start).toBeLessThan(100);
+    },
+  );
+
+  it("takes the escaped parentheses of a bare destination as part of the URL", () => {
+    expect(
+      mediaUrls(notesWith(String.raw`  ![a](https://example.com/a\(b.gif)`)),
+    ).toEqual([String.raw`https://example.com/a\(b.gif`]);
+  });
+
+  it("still takes an image whose title spans two lines", () => {
+    expect(
+      mediaUrls(notesWith(`  ![x](${MP4("multi")} "line one`, '  line two")')),
+    ).toEqual([MP4("multi")]);
+  });
+
+  it("names every media that is not an https URL before asking any", () => {
+    const asked = [];
+    const notes = notesWith(
+      IMAGE,
+      "  ![local](./demo.gif)",
+      "  <!-- telegram: http://example.com/a.mp4 -->",
+    );
+
+    expect(
+      privateMediaProblem(notes, (url) => {
+        asked.push(url);
+
+        return 200;
+      }),
+    ).toBe(
+      [
+        "2 media of the notes are not an https URL, which the announcement cannot download without a login:",
+        "  ./demo.gif",
+        "  http://example.com/a.mp4",
+        "  attach each one with /release-notes, so it gets an https URL",
+      ].join("\n"),
+    );
+    expect(asked).toEqual([]);
+  });
+
+  it("names a single media that is not an https URL in the singular", () => {
+    expect(
+      privateMediaProblem(notesWith("  ![local](./demo.gif)"), () => 200),
+    ).toMatch(/^1 media of the notes is not an https URL/u);
+  });
+
+  it("lets notes through when every media answers without a login", () => {
+    const asked = [];
+
+    expect(
+      privateMediaProblem(ITEM_NOTES, (url) => {
+        asked.push(url);
+
+        return 200;
+      }),
+    ).toBeNull();
+    expect(asked).toEqual(ALL);
+  });
+
+  it("takes a partial answer as public", () => {
+    expect(privateMediaProblem(ITEM_NOTES, () => 206)).toBeNull();
+  });
+
+  it("names every media that answers otherwise, with the fix", () => {
+    const statuses = { [MP4("pre-pt")]: 404, [MP4("item-en")]: 0 };
+
+    expect(privateMediaProblem(ITEM_NOTES, (url) => statuses[url] ?? 200)).toBe(
+      [
+        "2 media of the notes do not answer without a login, and the announcement downloads them that way:",
+        `  ${MP4("pre-pt")} (404)`,
+        `  ${MP4("item-en")} (no answer)`,
+        "  GitHub keeps an attachment private until a published comment or description shows it: run npm run release:pr -- show-media with the pull request in PR_NUMBER, then edit the description to run this check again",
+      ].join("\n"),
+    );
+  });
+
+  it.each([
+    [199, "199"],
+    [300, "300"],
+  ])("takes %i as not public", (status, shown) => {
+    expect(privateMediaProblem(IMAGE, () => status)).toContain(
+      `1 media of the notes does not answer without a login, and the announcement downloads it that way:\n  ${MP4("gif-en")} (${shown})`,
+    );
   });
 });

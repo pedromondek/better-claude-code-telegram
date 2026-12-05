@@ -10,7 +10,12 @@ import {
   releaseUrl,
 } from "./release-notes-layout.mjs";
 import { installCommand } from "./release-npm-publish.mjs";
-import { openingMedia, urlExtension } from "./release-opening.mjs";
+import {
+  IMAGE_LINE,
+  imageDestination,
+  openingMedia,
+  urlExtension,
+} from "./release-opening.mjs";
 import {
   ANNOUNCE_CHANNELS,
   ANNOUNCE_PAUSE_MS,
@@ -38,7 +43,7 @@ const SUMMARY_HEADINGS = {
 const FEATURE_BULLET = "- ✨ ";
 const LEADING_SPARKLE = /^✨ /u;
 const MEDIA_LINES = {
-  gif: /^ {2,}!\[[^\]]*\]\(([^)\s]+)\)\s*$/u,
+  gif: IMAGE_LINE,
   video: /^ {2,}<!--\s*telegram:\s*(\S+)\s*-->\s*$/u,
 };
 const ITEM_BODY_LINE = /^(?:\s+\S|\s*$)/u;
@@ -149,14 +154,13 @@ function itemBody(lines) {
   const end = lines.findIndex((line) => !ITEM_BODY_LINE.test(line));
   const body = lines.slice(0, end === -1 ? lines.length : end);
   const firstMatch = (pattern) =>
-    body
-      .map((line) => pattern.exec(line))
-      .find((match) => match !== null)?.[1] ?? null;
+    body.map((line) => pattern.exec(line)).find((match) => match !== null);
+  const gif = firstMatch(MEDIA_LINES.gif);
 
   return {
     paragraphs: paragraphsOf(body),
-    gif: firstMatch(MEDIA_LINES.gif),
-    video: firstMatch(MEDIA_LINES.video),
+    gif: gif === undefined ? null : imageDestination(gif),
+    video: firstMatch(MEDIA_LINES.video)?.[1] ?? null,
   };
 }
 
