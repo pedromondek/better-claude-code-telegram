@@ -55,7 +55,7 @@ const ALL_CHANNELS = [
   ...ANNOUNCE_CHANNELS.prereleases,
 ];
 const CAPTION_LIMIT = 1024;
-const ANIMATION_LIMIT_BYTES = 50 * 1024 * 1024;
+export const ANIMATION_LIMIT_BYTES = 50 * 1024 * 1024;
 const CODE_SPAN = /`([^`]+)`/gu;
 const CODE_PLACEHOLDER = /<(\d+)>/gu;
 const RESUME_ENTRY = /^(@\w+)=(?:done|(\d+):(\d+))$/u;
@@ -889,7 +889,7 @@ async function fetchAnimation(fetch, url, chat) {
   }
 }
 
-async function download(fetch, url, chat) {
+async function download(fetch, url, chat, limitBytes) {
   const response = await fetchAnimation(fetch, url, chat);
 
   if (!response.ok) {
@@ -900,16 +900,16 @@ async function download(fetch, url, chat) {
 
   const bytes = await response.arrayBuffer();
 
-  if (bytes.byteLength > ANIMATION_LIMIT_BYTES) {
+  if (bytes.byteLength > limitBytes) {
     throw new Error(
-      `the animation ${url} for ${chat} has ${bytes.byteLength} bytes, over the ${ANIMATION_LIMIT_BYTES} Telegram takes`,
+      `the animation ${url} for ${chat} has ${bytes.byteLength} bytes, over the ${limitBytes} Telegram takes`,
     );
   }
 
   return [url, bytes];
 }
 
-async function downloadAnimations(fetch, announcements) {
+async function downloadAnimations(fetch, announcements, limitBytes) {
   const firstChatOf = new Map();
 
   for (const { chat, posts } of announcements) {
@@ -922,7 +922,9 @@ async function downloadAnimations(fetch, announcements) {
 
   return new Map(
     await Promise.all(
-      [...firstChatOf].map(([url, chat]) => download(fetch, url, chat)),
+      [...firstChatOf].map(([url, chat]) =>
+        download(fetch, url, chat, limitBytes),
+      ),
     ),
   );
 }
@@ -1049,7 +1051,7 @@ function withResume(error, { cursor, finished }, { chat, openingId, sent }) {
 
 async function postAnnouncements(
   announcements,
-  { env, fetch, sleep, out, token, repository, record },
+  { env, fetch, sleep, out, token, repository, record, animationLimitBytes },
 ) {
   if (token === "") {
     throw new Error(
@@ -1087,7 +1089,7 @@ async function postAnnouncements(
       posts: from.done ? [] : posts.slice(from.sent),
     };
   });
-  const media = await downloadAnimations(fetch, pending);
+  const media = await downloadAnimations(fetch, pending, animationLimitBytes);
   const postedTo = new Set();
   const finished = [];
   const openings = {};
@@ -1206,7 +1208,17 @@ const redact = (text, token) =>
 
 export async function run(
   args,
-  { root, env, fetch, sleep, out, err, github, record },
+  {
+    root,
+    env,
+    fetch,
+    sleep,
+    out,
+    err,
+    github,
+    record,
+    animationLimitBytes = ANIMATION_LIMIT_BYTES,
+  },
 ) {
   const options = parseArgs(args);
 
@@ -1258,6 +1270,7 @@ export async function run(
         token,
         repository,
         record: record ?? recordToGithubOutput(env),
+        animationLimitBytes,
       });
     }
 
