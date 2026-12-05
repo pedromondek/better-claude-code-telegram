@@ -25,3 +25,4 @@ Convenção: **um arquivo por decisão** (`NNN-slug.md`), no formato **Decisão 
 | [013](013-latest-do-npm.md)                    | A latest do npm acompanha a pré-versão até a primeira estável, movida pelo release por OIDC   | 2      | pedromondek | 2026-11-27 00:39 | 2026-11-27 01:09 |
 | [014](014-doc-de-funcionalidades.md)           | A doc de funcionalidades é gerada dos itens ✨ das releases, no commit de registro            | 1      | pedromondek | 2026-11-27 01:55 | —                |
 | [015](015-notas-acumuladas-por-estagio.md)     | A primeira versão de cada estágio junta o estágio anterior, e o anúncio só repete demos novas | 3      | pedromondek | 2026-11-27 14:43 | 2026-12-03 10:32 |
+| [016](016-midias-das-notas-sem-login.md)       | As mídias das notas ficam anexadas na PR de versão e são conferidas sem login                 | 1      | pedromondek | 2026-12-05 01:07 | —                |
