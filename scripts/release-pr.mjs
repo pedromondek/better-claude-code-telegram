@@ -52,8 +52,8 @@ const MARKERS_PROBLEM = `the description needs the notes between one ${NOTES_STA
 const USAGE =
   "usage: npm run release:pr -- plan|prepare <alpha|beta|rc|stable|version> | check-version (branch in PR_BRANCH) | check-notes (description in PR_BODY, branch in PR_BRANCH) | show-media (pull request in PR_NUMBER)";
 const PULL_REQUEST_NUMBER = /^\d+$/u;
-const MEDIA_CHECKS = 5;
-const MEDIA_WAIT_MS = 2000;
+const MEDIA_CHECKS = 12;
+const MEDIA_WAIT_MS = 5000;
 const MEDIA_COMMENT_HEAD =
   "The media of the release notes, shown here so GitHub serves them without a login to the announcement:";
 const RELEASE_BRANCH = /^release\/v(.+)$/u;

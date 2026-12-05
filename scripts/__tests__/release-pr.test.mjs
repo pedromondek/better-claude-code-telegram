@@ -1290,10 +1290,10 @@ describe("run", () => {
           waits,
         }).code,
       ).toBe(0);
-      expect(waits).toEqual([2000, 2000]);
+      expect(waits).toEqual([5000, 5000]);
     });
 
-    it("exits 1 naming the media still private after the last check", () => {
+    it("exits 1 naming the media still private after a minute of checks", () => {
       const waits = [];
 
       expect(
@@ -1310,7 +1310,7 @@ describe("run", () => {
           `✗ 1 media still does not answer without a login after the comment on #97:\n  ${PRIVATE[1]} (404)`,
         ],
       });
-      expect(waits).toEqual([2000, 2000, 2000, 2000]);
+      expect(waits).toEqual(Array.from({ length: 11 }, () => 5000));
     });
 
     it("asks and comments only the https media of the description", () => {
