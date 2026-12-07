@@ -4,6 +4,7 @@ import {
   escapeHtml,
   parseBlocks,
   renderTable,
+  tableRowsAt,
   toTelegramHtmlChunks,
 } from "../telegram-html.ts";
 
@@ -17,6 +18,18 @@ const TABLE = [
 describe("escapeHtml", () => {
   it("escapes the three characters Telegram HTML requires", (): void => {
     expect(escapeHtml("a < b && c > d")).toBe("a &lt; b &amp;&amp; c &gt; d");
+  });
+});
+
+describe("tableRowsAt", () => {
+  it("returns the header, the separator and the body as written, and the line after them", (): void => {
+    expect(
+      tableRowsAt(["intro", "| A |", "| --- |", "| x |", "after"], 1),
+    ).toEqual({ rows: ["| A |", "| --- |", "| x |"], next: 4 });
+  });
+
+  it("returns null when the line after the header is not a separator", (): void => {
+    expect(tableRowsAt(["| A |", "| x |"], 0)).toBeNull();
   });
 });
 
@@ -87,6 +100,22 @@ describe("parseBlocks", () => {
       "text",
     ]);
     expect(blocks[3].lines).toEqual(["const x = 1;"]);
+  });
+
+  it("keeps the body in the table after a separator without outer pipes", (): void => {
+    const blocks = parseBlocks("| A | B |\n--- | ---\n| x | 1 |");
+
+    expect(blocks.map((block) => block.kind)).toEqual(["pre"]);
+    expect(blocks[0].lines.at(-1)).toBe("x │ 1");
+  });
+
+  it("keeps a data row of dashes after the separator", (): void => {
+    const blocks = parseBlocks(
+      "| A  | B  |\n| --- | --- |\n| -- | -- |\n| x  | 1  |",
+    );
+
+    expect(blocks[0].lines).toHaveLength(4);
+    expect(blocks[0].lines[2]).toBe("-- │ --");
   });
 
   it("keeps a line with a pipe that is not a table as text", (): void => {

@@ -25,6 +25,8 @@ const FUNCTION_CALLS: Record<string, unknown[]> = {
   askSent: ["ask-sample", "inst-sample"],
   askAnsweredInTerminal: ["ask-sample"],
   askCycleFailed: ["err-sample"],
+  richMessageRefused: ["refused-sample"],
+  richEditRefused: ["edit-refused-sample"],
   askAnswersDelivered: ["ask-sample"],
   askConfirmFailed: ["err-sample"],
   waitingWho: ["inst-sample"],

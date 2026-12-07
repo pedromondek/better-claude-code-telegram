@@ -135,3 +135,252 @@ describe("withReplyContext in en-us", () => {
     );
   });
 });
+
+describe("withReplyContext › rich messages and quotes", () => {
+  const RICH = {
+    from: CLAUDE,
+    rich_message: {
+      blocks: [
+        {
+          type: "paragraph",
+          text: ["Latency ", { type: "bold", text: "by service" }, ":"],
+        },
+        {
+          type: "table",
+          cells: [
+            [
+              { text: "Service", is_header: true },
+              { text: "Latency", is_header: true },
+            ],
+            [{ text: "api" }, { text: "120 ms" }],
+            [{}, { text: ["9", "5 ms"] }],
+          ],
+        },
+        {
+          type: "list",
+          items: [
+            { label: "1.", blocks: [{ type: "paragraph", text: "first" }] },
+          ],
+        },
+        { type: "blockquote", blocks: [{ type: "paragraph", text: "quoted" }] },
+        { type: "divider" },
+      ],
+    },
+  };
+
+  it("flattens the blocks of a Rich Message, a table row as cells apart by |", (): void => {
+    expect(withReplyContext("ok", RICH, PARTICIPANTS, EN)).toBe(
+      "↩️ In reply to Claude's message:\n«Latency by service:\nService | Latency\napi | 120 ms\n | 95 ms\n1. first\nquoted»\n\nok",
+    );
+  });
+
+  it("takes the quoted part of the reply as the context", (): void => {
+    expect(
+      withReplyContext(
+        "this one",
+        { text: "line one\nline two", from: CLAUDE },
+        PARTICIPANTS,
+        EN,
+        { text: "line two" },
+      ),
+    ).toBe("↩️ In reply to Claude's message:\n«line two»\n\nthis one");
+  });
+
+  it("takes the rich texts of a quote from a Rich Message, one per line", (): void => {
+    expect(
+      withReplyContext("this", RICH, PARTICIPANTS, EN, {
+        text: "",
+        rich_texts: ["tests", "3983 passed"],
+      }),
+    ).toBe("↩️ In reply to Claude's message:\n«tests\n3983 passed»\n\nthis");
+  });
+
+  it("keeps the formatted parts of one quoted text together", (): void => {
+    expect(
+      withReplyContext("this", RICH, PARTICIPANTS, EN, {
+        text: "",
+        rich_texts: [["api ", { type: "bold", text: "120 ms" }], "ok"],
+      }),
+    ).toBe("↩️ In reply to Claude's message:\n«api 120 ms\nok»\n\nthis");
+  });
+
+  it("keeps a mathematical expression inside a quoted text", (): void => {
+    expect(
+      withReplyContext("this", RICH, PARTICIPANTS, EN, {
+        text: "",
+        rich_texts: [
+          [
+            "Area: ",
+            { type: "mathematical_expression", expression: "\\pi r^2" },
+          ],
+        ],
+      }),
+    ).toBe("↩️ In reply to Claude's message:\n«Area: \\pi r^2»\n\nthis");
+  });
+
+  it("keeps a quote made of a mathematical expression alone", (): void => {
+    expect(
+      withReplyContext("this", RICH, PARTICIPANTS, EN, {
+        text: "",
+        rich_texts: [{ type: "mathematical_expression", expression: "E=mc^2" }],
+      }),
+    ).toBe("↩️ In reply to Claude's message:\n«E=mc^2»\n\nthis");
+  });
+
+  it("keeps a mathematical expression block of a Rich Message", (): void => {
+    expect(
+      withReplyContext(
+        "ok",
+        {
+          from: CLAUDE,
+          rich_message: {
+            blocks: [
+              { type: "paragraph", text: "Energy:" },
+              { type: "mathematical_expression", expression: "E=mc^2" },
+            ],
+          },
+        },
+        PARTICIPANTS,
+        EN,
+      ),
+    ).toBe("↩️ In reply to Claude's message:\n«Energy:\nE=mc^2»\n\nok");
+  });
+
+  it("drops an expression that is not text", (): void => {
+    expect(
+      withReplyContext("ok", RICH, PARTICIPANTS, EN, {
+        text: "",
+        rich_texts: [["a", { type: "mathematical_expression", expression: 7 }]],
+      }),
+    ).toBe("↩️ In reply to Claude's message:\n«a»\n\nok");
+  });
+
+  it("returns the text as is when the replied message has no text, caption or blocks", (): void => {
+    expect(withReplyContext("nice", { from: CLAUDE }, PARTICIPANTS, EN)).toBe(
+      "nice",
+    );
+  });
+
+  it("leaves out a quote of a message from another chat, which comes without the replied message", (): void => {
+    expect(
+      withReplyContext("what about this?", undefined, PARTICIPANTS, EN, {
+        text: "deploy at 5pm",
+      }),
+    ).toBe("what about this?");
+  });
+
+  it("falls back to the whole message when the quote is blank", (): void => {
+    expect(
+      withReplyContext("go", { text: "full", from: CLAUDE }, PARTICIPANTS, EN, {
+        text: "  ",
+      }),
+    ).toBe("↩️ In reply to Claude's message:\n«full»\n\ngo");
+  });
+
+  it.each([
+    [
+      "a block that is not an object",
+      [null, "loose", 7, { type: "paragraph", text: "kept" }],
+      "kept",
+    ],
+    [
+      "a text part that is null or a number",
+      [{ type: "paragraph", text: [null, 5, "a", { text: "b" }] }],
+      "ab",
+    ],
+    [
+      "cells that are not a list",
+      [{ type: "table", cells: "x", text: "own text" }],
+      "own text",
+    ],
+    [
+      "a table row that is not a list",
+      [{ type: "table", cells: [[{ text: "a" }], "bad", [{ text: "b" }]] }],
+      "a\n\nb",
+    ],
+    [
+      "items that are not a list",
+      [{ type: "list", items: "x", text: "own text" }],
+      "own text",
+    ],
+    [
+      "list items with and without a label",
+      [
+        {
+          type: "list",
+          items: [
+            { text: "start" },
+            null,
+            "loose",
+            { text: "plain" },
+            { label: 2, text: "two" },
+          ],
+        },
+        { type: "paragraph", text: "end" },
+      ],
+      "start\n\n\nplain\n2 two\nend",
+    ],
+    [
+      "nested blocks that are not a list",
+      [{ type: "blockquote", blocks: "x", text: "own text" }],
+      "own text",
+    ],
+    [
+      "a block with no text between two paragraphs",
+      [
+        { type: "paragraph", text: "a" },
+        { type: "divider" },
+        { type: "paragraph", text: "b" },
+      ],
+      "a\nb",
+    ],
+  ])("flattens %s", (_case, blocks, flattened): void => {
+    expect(
+      withReplyContext(
+        "ok",
+        { from: CLAUDE, rich_message: { blocks } },
+        PARTICIPANTS,
+        EN,
+      ),
+    ).toBe(`↩️ In reply to Claude's message:\n«${flattened.trim()}»\n\nok`);
+  });
+
+  it("returns the text as is when the Rich Message carries no blocks", (): void => {
+    expect(
+      withReplyContext(
+        "ok",
+        { from: CLAUDE, rich_message: {} },
+        PARTICIPANTS,
+        EN,
+      ),
+    ).toBe("ok");
+  });
+
+  it("takes the rich texts of a quote that has no text field", (): void => {
+    expect(
+      withReplyContext("this", RICH, PARTICIPANTS, EN, {
+        rich_texts: ["only rich"],
+      }),
+    ).toBe("↩️ In reply to Claude's message:\n«only rich»\n\nthis");
+  });
+
+  it("falls back to the whole message when the rich texts of a quote are blank", (): void => {
+    expect(
+      withReplyContext("go", { text: "full", from: CLAUDE }, PARTICIPANTS, EN, {
+        text: "",
+        rich_texts: ["  ", " "],
+      }),
+    ).toBe("↩️ In reply to Claude's message:\n«full»\n\ngo");
+  });
+
+  it("returns the text as is when a Rich Message has no text blocks", (): void => {
+    expect(
+      withReplyContext(
+        "ok",
+        { from: CLAUDE, rich_message: { blocks: [{ type: "divider" }] } },
+        PARTICIPANTS,
+        EN,
+      ),
+    ).toBe("ok");
+  });
+});

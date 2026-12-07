@@ -42,6 +42,7 @@ const HANDLED_METHODS = new Set([
   "answerCallbackQuery",
   "editMessageReplyMarkup",
   "editMessageText",
+  "sendRichMessage",
   "sendPhoto",
   "sendAnimation",
   "sendDocument",
@@ -53,6 +54,7 @@ const VOICE_FILE_PATH = "voice/file_0.oga";
 const TRANSCRIPT = "transcribed words";
 const SENT_MESSAGE_METHODS = new Set([
   "sendMessage",
+  "sendRichMessage",
   "sendPhoto",
   "sendAnimation",
   "sendDocument",
@@ -1046,6 +1048,130 @@ describe.skipIf(!canRun)(
           .filter((call) => call.params.text === permissionText)
           .map((call) => call.params.chat_id),
       ).toEqual(["77"]);
+    });
+  },
+);
+
+describe.skipIf(!canRun)(
+  `Telegram fork end to end when Claude replies with a table${skipNote}`,
+  () => {
+    let fork: Fork;
+    let nextRequestId = 300;
+    const TABLE_REPLY = [
+      "Latency by service:",
+      "",
+      "| Service | Latency | Status |",
+      "| --- | --- | --- |",
+      "| api | 120 ms | ✅ |",
+    ].join("\n");
+
+    const callTool = async (
+      name: string,
+      toolArguments: Record<string, unknown>,
+    ): Promise<Record<string, unknown>> => {
+      const requestId = nextRequestId;
+
+      nextRequestId += 1;
+      fork.send({
+        id: requestId,
+        method: "tools/call",
+        params: { name, arguments: toolArguments },
+      });
+
+      const answer = await waitFor(
+        () => fork.mcpMessages.find((message) => message.id === requestId),
+        `the result of ${name}`,
+        30_000,
+      );
+
+      return isRecord(answer.result) ? answer.result : {};
+    };
+
+    const callsOf = (method: string): TelegramCall[] =>
+      fork.telegram.calls.filter((call) => call.method === method);
+
+    beforeAll(async (): Promise<void> => {
+      fork = await startFork(null);
+    }, 60_000);
+
+    afterAll(async (): Promise<void> => {
+      await fork?.stop();
+    });
+
+    it("sends the reply as a Rich Message with a native table", async (): Promise<void> => {
+      const before = fork.sentMessages().length;
+      const result = await callTool("reply", {
+        chat_id: CHAT_ID,
+        text: TABLE_REPLY,
+      });
+      const rich = callsOf("sendRichMessage");
+      const html = JSON.stringify(rich.at(-1)?.params.rich_message);
+
+      expect(result.isError).toBeUndefined();
+      expect(rich).toHaveLength(1);
+      expect(html).toContain(
+        "<p>Latency by service:</p><table bordered striped>",
+      );
+      expect(html).toContain(
+        '<td align=\\"right\\" valign=\\"top\\">120 ms</td>',
+      );
+      expect(fork.sentMessages()).toHaveLength(before);
+      expect(JSON.stringify(result.content)).toContain(
+        `sent (id: ${String(rich[0].messageId)})`,
+      );
+    });
+
+    it("sends the reply as text when Telegram refuses the Rich Message", async (): Promise<void> => {
+      fork.telegram.failMethod("sendRichMessage", [
+        {
+          status: 400,
+          body: {
+            ok: false,
+            error_code: 400,
+            description: "Bad Request: method not supported",
+          },
+        },
+      ]);
+
+      const richBefore = callsOf("sendRichMessage").length;
+      const result = await callTool("reply", {
+        chat_id: CHAT_ID,
+        text: TABLE_REPLY,
+      });
+
+      expect(result.isError).toBeUndefined();
+      expect(callsOf("sendRichMessage")).toHaveLength(richBefore + 1);
+      expect(
+        fork.sentMessages().filter((call) => call.params.text === TABLE_REPLY),
+      ).toHaveLength(1);
+    });
+
+    it("keeps a reply without a table as a plain message", async (): Promise<void> => {
+      const richBefore = callsOf("sendRichMessage").length;
+
+      await callTool("reply", { chat_id: CHAT_ID, text: "no table" });
+
+      expect(callsOf("sendRichMessage")).toHaveLength(richBefore);
+      expect(fork.sentMessages().at(-1)?.params.text).toBe("no table");
+    });
+
+    it("edits a message into a Rich Message when the new text has a table", async (): Promise<void> => {
+      const result = await callTool("edit_message", {
+        chat_id: CHAT_ID,
+        message_id: "1001",
+        text: TABLE_REPLY,
+      });
+      const edit = callsOf("editMessageText").at(-1);
+
+      expect(result.isError).toBeUndefined();
+      expect(JSON.stringify(edit?.params.rich_message)).toContain(
+        "<table bordered striped>",
+      );
+      expect(edit?.params.text).toBeUndefined();
+    });
+
+    it("answers every Telegram API method the test expects and nothing else", (): void => {
+      expect(fork.telegram.unhandled).toEqual([]);
     });
   },
 );

@@ -12,7 +12,9 @@ import {
   withReplyContext,
   type RepliedMessage,
   type ReplyParticipants,
+  type ReplyQuote,
 } from "./reply-context.ts";
+import { editRichMessage, sendRichReply, type RichApi } from "./rich-reply.ts";
 import { createTranscriber, formatTranscription } from "./transcription.ts";
 import { createWaitingPing } from "./waiting-ping.ts";
 
@@ -23,7 +25,7 @@ type ExtensionsOptions = Omit<
   AskMirrorOptions,
   "api" | "messages" | "appDir"
 > & {
-  api: AskMirrorOptions["api"] & TranscriberOptions["api"];
+  api: AskMirrorOptions["api"] & TranscriberOptions["api"] & RichApi;
   stateDir: string;
   appDir?: string;
   fileUrl: (filePath: string) => string;
@@ -42,7 +44,18 @@ export interface Extensions {
     text: string,
     replied: RepliedMessage | undefined,
     participants: ReplyParticipants,
+    quote?: ReplyQuote,
   ) => string;
+  sendRichReply: (
+    chatId: string,
+    text: string,
+    replyTo: (index: number) => number | undefined,
+  ) => Promise<number[] | null>;
+  editRichMessage: (
+    chatId: string,
+    messageId: number,
+    text: string,
+  ) => Promise<boolean>;
 }
 
 const TICK_MS = 2000;
@@ -131,7 +144,15 @@ export function createExtensions({
     consumeText: askMirror.consumeText,
     noteInbound: waitingPing.noteInbound,
     deferPermission: permissionDelay.defer,
-    withReplyContext: (text, replied, participants): string =>
-      withReplyContext(text, replied, participants, messages()),
+    withReplyContext: (text, replied, participants, quote): string =>
+      withReplyContext(text, replied, participants, messages(), quote),
+    sendRichReply: (chatId, text, replyTo): Promise<number[] | null> =>
+      sendRichReply(options.api, chatId, text, replyTo, (error) =>
+        log(messages().richMessageRefused(error)),
+      ),
+    editRichMessage: (chatId, messageId, text): Promise<boolean> =>
+      editRichMessage(options.api, chatId, messageId, text, (error) =>
+        log(messages().richEditRefused(error)),
+      ),
   };
 }

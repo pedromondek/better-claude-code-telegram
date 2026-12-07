@@ -13,7 +13,9 @@ BETTER_CC_TELEGRAM is 1 (the 'claude --telegram' instance), takes the Bot API
 root from BETTER_CC_TELEGRAM_API_ROOT when it is set, retries a Bot API call
 that fails on a rate limit or a server error up to three times and one that
 fails on a network error up to three times, each limit counted on its own,
-and gives each call a 60-second timeout and a file upload 5 minutes,
+gives each call a 60-second timeout and a file upload 5 minutes, sends
+a reply or an edit of Claude that holds a table as a Rich Message with a native
+table, and passes the quoted part of a reply to Claude as its context,
 plugins/telegram/skills/configure/SKILL.md is rewritten so the bot token is
 never saved through Claude, plugins/telegram/skills/channel-guide/ is added
 with the sending details that do not fit in the 4,096 characters Claude Code

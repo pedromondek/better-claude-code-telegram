@@ -573,8 +573,9 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         const limit = Math.max(1, Math.min(access.textChunkLimit ?? MAX_CHUNK_LIMIT, MAX_CHUNK_LIMIT))
         const mode = access.chunkMode ?? 'length'
         const replyMode = access.replyToMode ?? 'first'
-        const chunks = chunk(text, limit, mode)
-        const sentIds: number[] = []
+        const richIds = format === 'text' ? await extensions.sendRichReply(chat_id, text, i => reply_to != null && replyMode !== 'off' && (replyMode === 'all' || i === 0) ? reply_to : undefined) : null
+        const chunks = richIds === null ? chunk(text, limit, mode) : []
+        const sentIds: number[] = [...(richIds ?? [])]
 
         try {
           for (let i = 0; i < chunks.length; i++) {
@@ -650,6 +651,9 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         assertAllowedChat(args.chat_id as string)
         const editFormat = (args.format as string | undefined) ?? 'text'
         const editParseMode = editFormat === 'markdownv2' ? 'MarkdownV2' as const : undefined
+        if (editFormat === 'text' && await extensions.editRichMessage(args.chat_id as string, Number(args.message_id), args.text as string)) {
+          return { content: [{ type: 'text', text: `edited (id: ${args.message_id})` }] }
+        }
         const edited = await bot.api.editMessageText(
           args.chat_id as string,
           Number(args.message_id),
@@ -1006,7 +1010,7 @@ async function handleInbound(
   mcp.notification({
     method: 'notifications/claude/channel',
     params: {
-      content: extensions.withReplyContext(text, ctx.message?.reply_to_message, { senderId: from.id, botId: ctx.me.id }),
+      content: extensions.withReplyContext(text, ctx.message?.reply_to_message, { senderId: from.id, botId: ctx.me.id }, ctx.message?.quote),
       meta: {
         chat_id,
         ...(msgId != null ? { message_id: String(msgId) } : {}),

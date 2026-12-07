@@ -45,7 +45,7 @@ flowchart LR
 - When the conversation is already on Telegram (your last message came from there), the Telegram instance's notice is not repeated, and the permission request and the `AskUserQuestion` questions of every instance go right away (still held during quiet hours).
 - Claude writes to you on Telegram in the language chosen in the setup.
 - Replying to a bot message sends the quoted text to Claude too.
-- Tables, bold, code and previews are formatted: a table becomes aligned columns in a monospace block. Nothing is cut; what exceeds Telegram's limit goes in follow-up messages.
+- Tables, bold, code and previews are formatted: a table in Claude's reply arrives as a native Telegram table, and one in a notice as aligned columns in a monospace block. Nothing is cut; what exceeds Telegram's limit goes in follow-up messages.
 - With transcription on (setup step 12, `/bcct:transcription`), voice messages are transcribed on your machine and reach Claude as text. The audio is deleted right after the transcription; the text goes only to Claude and to the log. When transcription fails, the bot says so and the audio goes as an attachment. With transcription off, voice messages go as attachments, and an audio file always goes as an attachment.
 
 Where each file lives is in [Setup](../setup/setup.md#-where-everything-lives).

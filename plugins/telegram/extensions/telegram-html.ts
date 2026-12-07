@@ -4,10 +4,11 @@ export type Block =
   | { kind: "quote"; lines: string[] };
 
 const TELEGRAM_LIMIT = 4000;
-const TABLE_ROW = /^\s*\|.*\|\s*$/;
-const TABLE_SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
-const FENCE = /^\s*```/;
-const QUOTE_LINE = /^ {0,3}> ?(.*)/s;
+export const TABLE_ROW = /^\s*\|.*\|\s*$/;
+export const TABLE_SEPARATOR =
+  /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+export const FENCE = /^\s*```/;
+export const QUOTE_LINE = /^ {0,3}> ?(.*)/s;
 const CODE_SPAN = /`([^`]+)`/y;
 const CODE_PLACEHOLDER = /\u{E000}(\d+)\u{E001}/gu;
 const ESCAPABLE = /^[!-/:-@[-`{-~]$/;
@@ -81,11 +82,15 @@ function restoreLiterals(
   );
 }
 
-function inlineMarkdown(line: string): string {
+export function inlineMarkdown(line: string): string {
   const heading = /^#{1,6}\s+(.*)/s.exec(line);
 
   if (heading) return `<b>${inlineMarkdown(heading[1])}</b>`;
 
+  return inlineSpans(line);
+}
+
+export function inlineSpans(line: string): string {
   const { marked, literals } = scanInline(line);
 
   return restoreLiterals(
@@ -125,7 +130,7 @@ function splitCells(row: string): string[] {
   return cells;
 }
 
-function tableCells(row: string): string[] {
+export function rowCells(row: string): string[] {
   const trimmed = row.trim();
   const cells = splitCells(trimmed);
 
@@ -133,8 +138,12 @@ function tableCells(row: string): string[] {
 
   if (cells.at(-1) === "") cells.pop();
 
-  return cells.map((cell) => {
-    const { marked, literals } = scanInline(cell.trim());
+  return cells.map((cell) => cell.trim());
+}
+
+function tableCells(row: string): string[] {
+  return rowCells(row).map((cell) => {
+    const { marked, literals } = scanInline(cell);
 
     return restoreLiterals(
       marked.replaceAll(/\*\*([^*]+)\*\*/g, "$1"),
@@ -144,12 +153,31 @@ function tableCells(row: string): string[] {
   });
 }
 
+export function tableRowsAt(
+  lines: string[],
+  start: number,
+): { rows: string[]; next: number } | null {
+  if (
+    !TABLE_ROW.test(lines[start]) ||
+    !TABLE_SEPARATOR.test(lines[start + 1])
+  ) {
+    return null;
+  }
+
+  const rows = [lines[start], lines[start + 1]];
+  let next = start + 2;
+
+  while (TABLE_ROW.test(lines[next])) {
+    rows.push(lines[next]);
+    next += 1;
+  }
+
+  return { rows, next };
+}
+
 export function renderTable(rows: string[]): string[] {
   const header = tableCells(rows[0]);
-  const body = rows
-    .slice(1)
-    .filter((row) => !TABLE_SEPARATOR.test(row))
-    .map(tableCells);
+  const body = rows.slice(2).map(tableCells);
   const columnCount = Math.max(
     header.length,
     ...body.map((cells) => cells.length),
@@ -209,15 +237,11 @@ export function parseBlocks(markdown: string): Block[] {
       continue;
     }
 
-    if (TABLE_ROW.test(line) && TABLE_SEPARATOR.test(lines[index + 1])) {
-      const rows: string[] = [];
+    const table = tableRowsAt(lines, index);
 
-      while (TABLE_ROW.test(lines[index])) {
-        rows.push(lines[index]);
-        index += 1;
-      }
-
-      blocks.push({ kind: "pre", lines: renderTable(rows) });
+    if (table) {
+      index = table.next;
+      blocks.push({ kind: "pre", lines: renderTable(table.rows) });
       continue;
     }
 
