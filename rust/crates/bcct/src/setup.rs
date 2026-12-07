@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Map, Value};
 
-use crate::config::read_config;
+use crate::config::{LANGUAGE_KEY, read_config};
 use crate::files::{FileFailure, create_private_dir, read_json, write_private};
 use crate::install::System;
 use crate::journal::Journal;
@@ -121,7 +121,7 @@ pub fn suggested_locale(var: &dyn Fn(&str) -> Option<OsString>) -> Locale {
 #[must_use]
 pub fn setup_locale(app_dir: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Locale {
     read_config(app_dir)
-        .get("language")
+        .get(LANGUAGE_KEY)
         .and_then(Value::as_str)
         .and_then(Locale::parse)
         .unwrap_or_else(|| suggested_locale(var))
@@ -569,6 +569,27 @@ mod tests {
 
     fn path_of(folders: &[&str]) -> Option<OsString> {
         std::env::join_paths(folders).ok()
+    }
+
+    #[test]
+    fn reads_the_language_from_the_same_sources_as_the_plugin_launcher() {
+        const PLUGIN_LAUNCHER: &str =
+            include_str!("../../../../plugins/telegram-hooks/scripts/bcct");
+        let variables = LOCALE_VARIABLES
+            .map(|name| format!("\"${{{name}:-}}\""))
+            .join(" ");
+        let locales = Locale::ALL.map(Locale::as_str).join(" | ");
+
+        assert!(
+            PLUGIN_LAUNCHER.contains(&format!("\nCONFIG_FILE={}\n", crate::paths::CONFIG_FILE))
+        );
+        assert!(
+            PLUGIN_LAUNCHER.contains(&format!("\nLANGUAGE_KEY={}\n", crate::config::LANGUAGE_KEY))
+        );
+        assert!(PLUGIN_LAUNCHER.contains(&format!("    {locales})\n")));
+        assert!(PLUGIN_LAUNCHER.contains(&format!("  for system in {variables}; do\n")));
+        assert_eq!(Locale::default(), Locale::EnUs);
+        assert!(PLUGIN_LAUNCHER.contains("  locale=en-us\n"));
     }
 
     #[test]

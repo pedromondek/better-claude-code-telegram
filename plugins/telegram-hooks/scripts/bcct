@@ -9,6 +9,9 @@ DOWNLOAD_SECONDS=300
 KEPT_EXIT=3
 HOOK_COMMAND=hook
 SESSION_START=session-start
+RECORD_READER_VERSION=0.1.2
+CONFIG_FILE=better-cc-telegram.json
+LANGUAGE_KEY=language
 
 app=${BETTER_CC_TELEGRAM_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/better-claude-code-telegram}
 BETTER_CC_TELEGRAM_PLUGIN_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && cd .. && pwd -P)
@@ -19,21 +22,44 @@ lock="$store/update.lock"
 record="$store/update.json"
 checksums="$BETTER_CC_TELEGRAM_PLUGIN_DIR/checksums.txt"
 
-plugin_version() {
-  manifest="$BETTER_CC_TELEGRAM_PLUGIN_DIR/.claude-plugin/plugin.json"
-  plugin=
-  [ -f "$manifest" ] || return 0
+json_string() {
+  value=
+  [ -f "$1" ] || return 0
 
   while IFS= read -r line || [ -n "$line" ]; do
     case $line in
-      *'"version"'*)
-        plugin=${line#*'"version"'}
-        plugin=${plugin#*'"'}
-        plugin=${plugin%%'"'*}
+      *"\"$2\""*)
+        value=${line#*"\"$2\""}
+        value=${value#*'"'}
+        value=${value%%'"'*}
         return 0
         ;;
     esac
-  done <"$manifest"
+  done <"$1"
+}
+
+plugin_version() {
+  json_string "$BETTER_CC_TELEGRAM_PLUGIN_DIR/.claude-plugin/plugin.json" version
+  plugin=$value
+}
+
+setup_locale() {
+  json_string "$app/$CONFIG_FILE" "$LANGUAGE_KEY"
+  case $value in
+    en-us | pt-br)
+      locale=$value
+      return 0
+      ;;
+  esac
+
+  locale=en-us
+  for system in "${LC_ALL:-}" "${LC_MESSAGES:-}" "${LANG:-}"; do
+    [ -n "$system" ] || continue
+    case $system in
+      [Pp][Tt][-_][Bb][Rr]*) locale=pt-br ;;
+    esac
+    return 0
+  done
 }
 
 newer() {
@@ -120,9 +146,13 @@ save() {
     mv -f "$record.$$" "$record"
 }
 
-recently_failed() {
+saved_record() {
   saved=
   { IFS= read -r saved <"$record"; } 2>/dev/null
+}
+
+recently_failed() {
+  saved_record
 
   case $saved in
     *"\"version\":\"$1\",\"state\":\"failed\""*)
@@ -133,8 +163,7 @@ recently_failed() {
 }
 
 previous_failure() {
-  saved=
-  { IFS= read -r saved <"$record"; } 2>/dev/null
+  saved_record
 
   case $saved in
     *"\"version\":\"$1\",\"state\":\"failed\",\"reason\":\""*)
@@ -217,7 +246,17 @@ install_binary() {
   fi
 }
 
+running() {
+  saved_record
+
+  case $saved in
+    *"\"version\":\"$1\",\"state\":\"running\",\"time\":"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 update_binary() {
+  updating=
   [ -f "$checksums" ] || return 0
 
   current=
@@ -235,12 +274,14 @@ update_binary() {
   previous=
   if [ "${1:-}" != "$HOOK_COMMAND" ] || [ "${2:-}" != "$SESSION_START" ]; then
     recently_failed "$plugin" && return 0
-  else
-    previous_failure "$plugin"
   fi
-  take_lock || return 0
+  take_lock || {
+    running "$plugin" && updating=1
+    return 0
+  }
   owner=$$
   printf '%s\n' "$owner" >"$lock/owner"
+  [ "${1:-}" != "$HOOK_COMMAND" ] || [ "${2:-}" != "$SESSION_START" ] || previous_failure "$plugin"
 
   save "$plugin" running "$previous"
   (
@@ -250,9 +291,34 @@ update_binary() {
     { IFS= read -r holder <"$lock/owner"; } 2>/dev/null
     [ "$holder" != "$owner" ] || rm -rf "$lock"
   ) </dev/null >/dev/null 2>&1 &
+  updating=1
+}
+
+announce_update() {
+  [ -n "$updating" ] || return 0
+  [ "${1:-}" = "$HOOK_COMMAND" ] && [ "${2:-}" = "$SESSION_START" ] || return 0
+  newer "$RECORD_READER_VERSION" "$active" || return 0
+  [ -z "$previous" ] || return 0
+  [ -z "${BETTER_CC_TELEGRAM_BIN:-}" ] || ! [ -f "$BETTER_CC_TELEGRAM_BIN" ] || ! [ -x "$BETTER_CC_TELEGRAM_BIN" ] || return 0
+
+  setup_locale
+  case $locale in
+    pt-br)
+      message="bcct: o plugin está na $plugin e o binário na $active; o binário está sendo atualizado para a $plugin em segundo plano e vale a partir da próxima sessão."
+      context="better-claude-code-telegram: plugin $plugin, binário $active; o binário está sendo atualizado para a $plugin em segundo plano. Avise o usuário que vale a partir da próxima sessão, sem nada a rodar."
+      ;;
+    *)
+      message="bcct: the plugin is on $plugin and the binary on $active; the binary is being updated to $plugin in the background and applies from the next session."
+      context="better-claude-code-telegram: plugin $plugin, binary $active; the binary is being updated to $plugin in the background. Tell the user it applies from the next session, with nothing to run."
+      ;;
+  esac
+
+  printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$message" "$context"
+  exit 0
 }
 
 update_binary "$@"
+announce_update "$@"
 
 for candidate in "${BETTER_CC_TELEGRAM_BIN:-}" "$app/bin/bcct"; do
   if [ -n "$candidate" ] && [ -f "$candidate" ] && [ -x "$candidate" ]; then

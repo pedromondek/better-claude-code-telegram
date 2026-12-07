@@ -8,8 +8,9 @@ Convenção: **um arquivo por decisão** (`NNN-slug.md`), no formato **Decisão 
 
 ## Decisões
 
-| #                                                  | Decisão                                        | Versão | Por         | Criado           | Atualizado       |
-| -------------------------------------------------- | ---------------------------------------------- | ------ | ----------- | ---------------- | ---------------- |
-| [001](001-instalacao-por-binario-e-marketplace.md) | Instalação por binário e marketplace do GitHub | 9      | pedromondek | 2026-10-24 00:10 | 2026-12-03 12:52 |
-| [002](002-node-so-para-o-npx.md)                   | Node só para o npx que instala                 | 4      | pedromondek | 2026-11-20 02:52 | 2026-12-01 17:57 |
-| [003](003-instalacao-nativa-pela-release.md)       | Instalação nativa pelos scripts da Release     | 1      | pedromondek | 2026-12-01 13:34 | —                |
+| #                                                     | Decisão                                                               | Versão | Por         | Criado           | Atualizado       |
+| ----------------------------------------------------- | --------------------------------------------------------------------- | ------ | ----------- | ---------------- | ---------------- |
+| [001](001-instalacao-por-binario-e-marketplace.md)    | Instalação por binário e marketplace do GitHub                        | 9      | pedromondek | 2026-10-24 00:10 | 2026-12-03 12:52 |
+| [002](002-node-so-para-o-npx.md)                      | Node só para o npx que instala                                        | 4      | pedromondek | 2026-11-20 02:52 | 2026-12-01 17:57 |
+| [003](003-instalacao-nativa-pela-release.md)          | Instalação nativa pelos scripts da Release                            | 1      | pedromondek | 2026-12-01 13:34 | —                |
+| [004](004-aviso-do-binario-anterior-pelo-launcher.md) | O launcher responde o início da sessão de um binário anterior à 0.1.2 | 1      | pedromondek | 2026-12-07 09:53 | —                |
