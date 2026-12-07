@@ -84,7 +84,7 @@ Which versions the updates bring: **Stable ones only (Recommended)** or **Every 
 
 ### 4. 🔄 New options notice
 
-**On (Recommended)** or **Off (they keep their defaults)**. After the binary changes version, bcct tells once which setup options have no answer yet, which keep their defaults until then: at the session start (a line in the terminal, and Claude offers to set them with their `/bcct:` commands), at the end of `bcct update` and on Telegram. It lists every option missing from the config, so a jump over several versions shows all the options added on the way. `bcct setup --pending` lists them, and `bcct setup <steps>` asks only those.
+**On (Recommended)** or **Off (they keep their defaults)**. After the binary changes version, bcct tells once which setup options have no answer yet, which keep their defaults until then: at the session start, at the end of `bcct update` and on Telegram. In the terminal it comes as an announcement: a first line with the binary version and how many options, one line per option with what it does and its `/bcct:` command, then the `bcct setup` command that asks only those and how to stop the notice, and Claude offers to set them. It lists every option missing from the config, so a jump over several versions shows all the options added on the way. `bcct setup --pending` lists them, and `bcct setup <steps>` asks only those.
 
 ### 5. 🔄 New version notice
 

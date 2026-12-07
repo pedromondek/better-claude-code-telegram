@@ -84,7 +84,7 @@ Quais versões as atualizações trazem: **Só as estáveis (Recomendado)** ou *
 
 ### 4. 🔄 Aviso de opções novas
 
-**Ligado (Recomendado)** ou **Desligado (elas ficam no padrão)**. Depois que o binário muda de versão, o bcct avisa uma vez quais opções do setup ainda não têm resposta, que ficam no padrão até lá: no início da sessão (uma linha no terminal, e o Claude oferece escolhê-las pelos comandos `/bcct:` delas), no fim do `bcct update` e no Telegram. Lista toda opção que falta na config, então um salto de várias versões mostra todas as opções que entraram no caminho. O `bcct setup --pending` as lista, e o `bcct setup <etapas>` pergunta só essas.
+**Ligado (Recomendado)** ou **Desligado (elas ficam no padrão)**. Depois que o binário muda de versão, o bcct avisa uma vez quais opções do setup ainda não têm resposta, que ficam no padrão até lá: no início da sessão, no fim do `bcct update` e no Telegram. No terminal ele vem como anúncio: uma primeira linha com a versão do binário e quantas opções, uma linha por opção com o que ela faz e o comando `/bcct:` dela, depois o comando `bcct setup` que pergunta só essas e como desligar o aviso, e o Claude oferece escolhê-las. Lista toda opção que falta na config, então um salto de várias versões mostra todas as opções que entraram no caminho. O `bcct setup --pending` as lista, e o `bcct setup <etapas>` pergunta só essas.
 
 ### 5. 🔄 Aviso de versão nova
 

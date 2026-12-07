@@ -111,6 +111,32 @@ impl Section {
             Self::Health => (HEALTH_ICON, titles.health),
         }
     }
+
+    #[must_use]
+    pub fn summary(self, messages: &Messages) -> Option<&'static str> {
+        let summaries = &messages.step_summaries;
+
+        match self {
+            Self::Language => Some(summaries.language),
+            Self::UpdateMode => Some(summaries.update_mode),
+            Self::AutoUpdate => Some(summaries.auto_update),
+            Self::NewOptions => Some(summaries.new_options),
+            Self::NewVersionNotice => Some(summaries.new_version_notice),
+            Self::Delay => Some(summaries.delay),
+            Self::Reminder => Some(summaries.reminder),
+            Self::QuietHours => Some(summaries.quiet_hours),
+            Self::LinkPreviews => Some(summaries.link_previews),
+            Self::Transcription => Some(summaries.transcription),
+            Self::Inbox => Some(summaries.inbox),
+            Self::Visuals => Some(summaries.visuals),
+            Self::Plugin
+            | Self::Token
+            | Self::Pairing
+            | Self::Statusline
+            | Self::Path
+            | Self::Health => None,
+        }
+    }
 }
 
 pub fn parse_setup_sections(args: &[String], messages: &Messages) -> Result<Vec<Section>, String> {

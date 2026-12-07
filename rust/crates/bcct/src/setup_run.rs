@@ -1801,7 +1801,7 @@ impl<'a> Setup<'a> {
     fn pending(&mut self) -> u8 {
         let config = read_config(&self.paths.app_dir);
 
-        if let Some(text) = pending_terminal(&config, self.messages()) {
+        if let Some(text) = pending_terminal(&config, env!("CARGO_PKG_VERSION"), self.messages()) {
             self.output.line(&text);
         }
 
@@ -3008,8 +3008,21 @@ mod tests {
             printed(r#"{"language":"en-us","newOptions":true,"delayMinutes":4}"#),
             (
                 OK,
-                "bcct: setup options without an answer, on their defaults for now: Updates, Automatic update, New version notice, Reminder, Quiet hours, Link previews, Audio transcription, Received files and Illustrations on Telegram. Set them with 'bcct setup update-mode auto-update new-version-notice reminder quiet-hours link-previews transcription inbox visuals' in the terminal, or /bcct:update-mode, /bcct:auto-update, /bcct:new-version-notice, /bcct:delay reminder, /bcct:quiet-hours, /bcct:link-previews, /bcct:transcription, /bcct:inbox and /bcct:visuals here.\n"
-                    .to_owned()
+                format!(
+                    "bcct {}: 9 setup options without an answer, on their defaults for now:\n\
+                     • Updates: which versions the updates bring, only the stable ones or every one · /bcct:update-mode\n\
+                     • Automatic update: whether Claude Code updates bcct on its own when it starts · /bcct:auto-update\n\
+                     • New version notice: a message on Telegram when a new version comes out · /bcct:new-version-notice\n\
+                     • Reminder: how long a multi-select question waits on Telegram before the reminder to conclude it · /bcct:delay reminder\n\
+                     • Quiet hours: the hours when nothing goes to Telegram · /bcct:quiet-hours\n\
+                     • Link previews: whether the links in the messages of the bot show a preview under them · /bcct:link-previews\n\
+                     • Audio transcription: the local transcription of the voice messages · /bcct:transcription\n\
+                     • Received files: how many days the files received on Telegram are kept · /bcct:inbox\n\
+                     • Illustrations on Telegram: screenshots and videos of the real app that Claude sends to illustrate · /bcct:visuals\n\
+                     In the terminal: 'bcct setup update-mode auto-update new-version-notice reminder quiet-hours link-previews transcription inbox visuals'.\n\
+                     To stop these notices: 'bcct setup --set new-options off'.\n",
+                    env!("CARGO_PKG_VERSION")
+                )
             )
         );
         assert_eq!(

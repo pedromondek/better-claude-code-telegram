@@ -11,6 +11,22 @@ pub struct StepLabels {
 }
 
 #[derive(Debug, Clone, Copy)]
+pub struct StepSummaries {
+    pub language: &'static str,
+    pub update_mode: &'static str,
+    pub auto_update: &'static str,
+    pub new_options: &'static str,
+    pub new_version_notice: &'static str,
+    pub delay: &'static str,
+    pub reminder: &'static str,
+    pub quiet_hours: &'static str,
+    pub link_previews: &'static str,
+    pub transcription: &'static str,
+    pub inbox: &'static str,
+    pub visuals: &'static str,
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct StepTitles {
     pub language: &'static str,
     pub update_mode: &'static str,
@@ -108,8 +124,9 @@ pub struct NoticeTexts {
     pub binary_retrying: fn(&str, &str, &str) -> String,
     pub binary_retrying_context: fn(&str, &str, &str) -> String,
     pub reasons: LauncherReasons,
-    pub pending_terminal: fn(&str, &str, &str) -> String,
-    pub pending_context: fn(&str, &str, &str, &str) -> String,
+    pub pending_terminal: fn(&str, usize, &str, &str, &str) -> String,
+    pub pending_context: fn(&str, usize, &str, &str, &str) -> String,
+    pub pending_option: fn(&str, Option<&str>, &str) -> String,
     pub pending_title: &'static str,
     pub pending_options_label: &'static str,
     pub pending_set_label: &'static str,
@@ -331,6 +348,7 @@ pub struct Messages {
     pub status_connecting: fn(&str) -> String,
     pub step_labels: StepLabels,
     pub step_titles: StepTitles,
+    pub step_summaries: StepSummaries,
     pub health_has_failures: fn(&str) -> String,
     pub not_configured: fn(&str, &str) -> String,
     pub already_running: fn(&str) -> String,

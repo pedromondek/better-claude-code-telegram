@@ -147,8 +147,8 @@ pub fn pending_notice(
     let pending = pending?;
 
     Some(Notice {
-        message: pending.terminal(messages),
-        context: pending.context(messages),
+        message: pending.terminal(binary, messages),
+        context: pending.context(binary, messages),
     })
 }
 
