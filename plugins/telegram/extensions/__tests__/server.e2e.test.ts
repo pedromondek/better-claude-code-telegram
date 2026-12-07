@@ -69,7 +69,14 @@ const skipNote = canRun
 interface TelegramCall {
   method: string;
   params: Record<string, unknown>;
+  receivedAt: number;
   messageId?: number;
+}
+
+interface FakeFailure {
+  status: number;
+  body: Record<string, unknown>;
+  drop?: boolean;
 }
 
 interface FakeTelegram {
@@ -77,6 +84,8 @@ interface FakeTelegram {
   calls: TelegramCall[];
   unhandled: string[];
   push: (update: Record<string, unknown>) => void;
+  failText: (text: string, failures: FakeFailure[]) => void;
+  failMethod: (method: string, failures: FakeFailure[]) => void;
 }
 
 interface Fork {
@@ -105,6 +114,8 @@ function createFakeTelegram(): FakeTelegram {
   const calls: TelegramCall[] = [];
   const unhandled: string[] = [];
   const updates: Record<string, unknown>[] = [];
+  const failuresByText = new Map<string, FakeFailure[]>();
+  const failuresByMethod = new Map<string, FakeFailure[]>();
   let nextUpdateId = 1;
   let nextMessageId = 1000;
 
@@ -118,7 +129,11 @@ function createFakeTelegram(): FakeTelegram {
       response.setHeader("content-type", "application/json");
       (async (): Promise<void> => {
         if ((request.url ?? "").startsWith("/file/")) {
-          calls.push({ method: FILE_DOWNLOAD, params: {} });
+          calls.push({
+            method: FILE_DOWNLOAD,
+            params: {},
+            receivedAt: Date.now(),
+          });
           response.setHeader("content-type", "application/octet-stream");
           response.end("ogg");
 
@@ -130,12 +145,29 @@ function createFakeTelegram(): FakeTelegram {
         const params = body && isJson ? parseRecord(body) : {};
         let result: unknown = true;
 
-        calls.push({ method, params });
+        calls.push({ method, params, receivedAt: Date.now() });
 
         if (!HANDLED_METHODS.has(method)) {
           unhandled.push(method);
           response.statusCode = 500;
           response.end(JSON.stringify({ ok: false, description: method }));
+
+          return;
+        }
+
+        const failure =
+          failuresByText.get(String(params.text))?.shift() ??
+          failuresByMethod.get(method)?.shift();
+
+        if (failure?.drop === true) {
+          request.socket.destroy();
+
+          return;
+        }
+
+        if (failure) {
+          response.statusCode = failure.status;
+          response.end(JSON.stringify(failure.body));
 
           return;
         }
@@ -189,8 +221,33 @@ function createFakeTelegram(): FakeTelegram {
       updates.push({ update_id: nextUpdateId, ...update });
       nextUpdateId += 1;
     },
+    failText(text, failures): void {
+      failuresByText.set(text, [...failures]);
+    },
+    failMethod(method, failures): void {
+      failuresByMethod.set(method, [...failures]);
+    },
   };
 }
+
+function rateLimited(retryAfterSeconds: number): FakeFailure {
+  return {
+    status: 429,
+    body: {
+      ok: false,
+      error_code: 429,
+      description: `Too Many Requests: retry after ${retryAfterSeconds}`,
+      parameters: { retry_after: retryAfterSeconds },
+    },
+  };
+}
+
+const DROPPED_CONNECTION: FakeFailure = { status: 0, body: {}, drop: true };
+
+const BAD_GATEWAY: FakeFailure = {
+  status: 502,
+  body: { ok: false, error_code: 502, description: "Bad Gateway" },
+};
 
 async function waitFor<T>(
   check: () => T | null | undefined | false,
@@ -989,6 +1046,121 @@ describe.skipIf(!canRun)(
           .filter((call) => call.params.text === permissionText)
           .map((call) => call.params.chat_id),
       ).toEqual(["77"]);
+    });
+  },
+);
+
+describe.skipIf(!canRun)(
+  `Telegram fork end to end when the Telegram API fails a reply${skipNote}`,
+  () => {
+    let fork: Fork;
+    let nextRequestId = 100;
+
+    const sendReply = async (
+      text: string,
+    ): Promise<Record<string, unknown>> => {
+      const requestId = nextRequestId;
+
+      nextRequestId += 1;
+      fork.send({
+        id: requestId,
+        method: "tools/call",
+        params: { name: "reply", arguments: { chat_id: CHAT_ID, text } },
+      });
+
+      const answer = await waitFor(
+        () => fork.mcpMessages.find((message) => message.id === requestId),
+        `the result of the reply "${text}"`,
+        55_000,
+      );
+
+      return isRecord(answer.result) ? answer.result : {};
+    };
+
+    const sendsOf = (text: string): TelegramCall[] =>
+      fork.sentMessages().filter((call) => call.params.text === text);
+
+    beforeAll(async (): Promise<void> => {
+      fork = await startFork(null);
+    }, 60_000);
+
+    afterAll(async (): Promise<void> => {
+      await fork?.stop();
+    });
+
+    it("delivers the reply after a 429, sending it again once retry_after passes", async (): Promise<void> => {
+      const text = "reply after a rate limit";
+
+      fork.telegram.failText(text, [rateLimited(1)]);
+
+      const result = await sendReply(text);
+      const sends = sendsOf(text);
+
+      expect(result.isError).toBeUndefined();
+      expect(sends).toHaveLength(2);
+      expect(JSON.stringify(result.content)).toContain(
+        `sent (id: ${String(sends[1].messageId)})`,
+      );
+      expect(sends[1].receivedAt - sends[0].receivedAt).toBeGreaterThanOrEqual(
+        900,
+      );
+    });
+
+    it("delivers the reply after a 5xx, sending it again", async (): Promise<void> => {
+      const text = "reply after a bad gateway";
+
+      fork.telegram.failText(text, [BAD_GATEWAY]);
+
+      const result = await sendReply(text);
+
+      expect(result.isError).toBeUndefined();
+      expect(sendsOf(text)).toHaveLength(2);
+    });
+
+    it("delivers the reply after a dropped connection, sending it again", async (): Promise<void> => {
+      const text = "reply after a dropped connection";
+
+      fork.telegram.failText(text, [DROPPED_CONNECTION]);
+
+      const result = await sendReply(text);
+
+      expect(result.isError).toBeUndefined();
+      expect(sendsOf(text)).toHaveLength(2);
+    });
+
+    it("gives up on the reply after 3 retries and reports the failure to Claude", async (): Promise<void> => {
+      const text = "reply that never goes through";
+
+      fork.telegram.failText(text, [
+        rateLimited(0),
+        rateLimited(0),
+        rateLimited(0),
+        rateLimited(0),
+        rateLimited(0),
+      ]);
+
+      const result = await sendReply(text);
+
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain(
+        "reply failed after 0 of 1 chunk(s) sent",
+      );
+      expect(sendsOf(text)).toHaveLength(4);
+    });
+
+    it("fails the reply at once when retry_after passes 30 seconds", async (): Promise<void> => {
+      const text = "reply under a long rate limit";
+
+      fork.telegram.failText(text, [rateLimited(31), rateLimited(31)]);
+
+      const result = await sendReply(text);
+
+      expect(result.isError).toBe(true);
+      expect(sendsOf(text)).toHaveLength(1);
+    });
+
+    it("answers every Telegram API method the test expects and nothing else", (): void => {
+      expect(fork.telegram.unhandled).toEqual([]);
     });
   },
 );

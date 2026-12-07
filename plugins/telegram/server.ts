@@ -24,6 +24,7 @@ import { homedir } from 'os'
 import { execFileSync } from 'child_process'
 import { join, extname, sep } from 'path'
 import { createExtensions } from './extensions/index.ts'
+import { botClient, installRetries } from './extensions/bot-retry.ts'
 import { extensionInstructions } from './extensions/instructions.ts'
 
 const STATE_DIR = process.env.TELEGRAM_STATE_DIR
@@ -99,7 +100,8 @@ process.on('uncaughtException', err => {
 // Strict: no bare yes/no (conversational), no prefix/suffix chatter.
 const PERMISSION_REPLY_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i
 
-const bot = new Bot(TOKEN, process.env.BETTER_CC_TELEGRAM_API_ROOT ? { client: { apiRoot: process.env.BETTER_CC_TELEGRAM_API_ROOT } } : undefined)
+const bot = new Bot(TOKEN, { client: botClient(process.env.BETTER_CC_TELEGRAM_API_ROOT) })
+installRetries(bot.api.config)
 let botUsername = ''
 
 type PendingEntry = {
