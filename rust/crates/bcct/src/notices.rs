@@ -48,7 +48,7 @@ pub fn queued_notice_of(switch: Switch) -> Option<&'static str> {
     match switch {
         Switch::NewOptions => Some(NEW_OPTIONS_NOTICE),
         Switch::NewVersionNotice => Some(NEW_VERSION_NOTICE),
-        Switch::AutoUpdate => None,
+        Switch::AutoUpdate | Switch::LinkPreviews => None,
     }
 }
 
@@ -227,6 +227,7 @@ mod tests {
             Some("bcct-new-version")
         );
         assert_eq!(queued_notice_of(Switch::AutoUpdate), None);
+        assert_eq!(queued_notice_of(Switch::LinkPreviews), None);
     }
 
     #[test]

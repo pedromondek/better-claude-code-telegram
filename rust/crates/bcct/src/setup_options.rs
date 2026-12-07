@@ -58,7 +58,7 @@ const fn option(step: &'static str, section: Section, answer: Answer) -> Settabl
     }
 }
 
-pub const SETTABLE_OPTIONS: [SettableOption; 14] = [
+pub const SETTABLE_OPTIONS: [SettableOption; 15] = [
     option("language", Section::Language, Answer::Key(LANGUAGE_KEY)),
     option(
         "update-mode",
@@ -87,6 +87,11 @@ pub const SETTABLE_OPTIONS: [SettableOption; 14] = [
         "quiet-hours",
         Section::QuietHours,
         Answer::Key(QUIET_HOURS_KEY),
+    ),
+    option(
+        "link-previews",
+        Section::LinkPreviews,
+        Answer::Key(Switch::LinkPreviews.key()),
     ),
     option(
         "transcription",
@@ -258,6 +263,7 @@ mod tests {
             "delayMinutes": 4,
             "delays": {"reminder": 3},
             "quietHours": null,
+            "linkPreviews": false,
             "transcription": null,
             "inboxRetentionDays": 7,
             "visuals": "prints",
@@ -278,6 +284,7 @@ mod tests {
                 Section::Delay,
                 Section::Reminder,
                 Section::QuietHours,
+                Section::LinkPreviews,
                 Section::Transcription,
                 Section::Inbox,
                 Section::Visuals,
@@ -319,6 +326,7 @@ mod tests {
                 Section::AutoUpdate,
                 Section::NewOptions,
                 Section::NewVersionNotice,
+                Section::LinkPreviews,
             ]
         );
     }
@@ -366,6 +374,7 @@ mod tests {
                 "delays",
                 "reminder",
                 "quiet-hours",
+                "link-previews",
                 "transcription",
                 "inbox",
                 "visuals",

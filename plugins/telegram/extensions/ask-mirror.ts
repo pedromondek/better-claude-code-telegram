@@ -36,6 +36,7 @@ import {
 import { isReminderDue, questionsAwaitingConclude } from "./ask-reminder.ts";
 import {
   isQuietTime,
+  linkPreviewOptions,
   readDelayMinutes,
   readLocale,
   readQuietHours,
@@ -111,6 +112,7 @@ interface BotApi {
       reply_markup?: ReplyMarkup | ForceReplyMarkup;
       parse_mode?: "HTML";
       reply_parameters?: { message_id: number };
+      link_preview_options?: { is_disabled: boolean };
     },
   ): Promise<{ message_id: number }>;
   editMessageReplyMarkup(
@@ -122,7 +124,11 @@ interface BotApi {
     chatId: string,
     messageId: number,
     text: string,
-    options: { parse_mode: "HTML"; reply_markup: ReplyMarkup },
+    options: {
+      parse_mode: "HTML";
+      reply_markup: ReplyMarkup;
+      link_preview_options: { is_disabled: boolean };
+    },
   ): Promise<unknown>;
   deleteMessage(chatId: string, messageId: number): Promise<unknown>;
 }
@@ -375,6 +381,7 @@ export function createAskMirror({
       const isLast = index === chunks.length - 1;
       const sent = await api.sendMessage(chatId, chunk, {
         parse_mode: "HTML",
+        link_preview_options: linkPreviewOptions(appDir),
         ...(isLast && keyboard
           ? { reply_markup: toReplyMarkup(keyboard) }
           : {}),
@@ -435,6 +442,7 @@ export function createAskMirror({
           .editMessageText(message.chatId, message.messageId, body, {
             parse_mode: "HTML",
             reply_markup: toReplyMarkup(rows),
+            link_preview_options: linkPreviewOptions(appDir),
           })
           .catch((error: unknown) =>
             log(text.askEditFailed(describeError(error))),
@@ -932,7 +940,10 @@ export function createAskMirror({
           question.header ?? null,
           sent.progress.typed?.[parsed.questionIndex] ?? null,
         ),
-        { reply_markup: { force_reply: true } },
+        {
+          reply_markup: { force_reply: true },
+          link_preview_options: linkPreviewOptions(appDir),
+        },
       );
 
       saveSent(record.id, {
@@ -1153,18 +1164,14 @@ export function createAskMirror({
         return true;
       }
 
-      await api
-        .sendMessage(
-          chatId,
-          messages().otherAlreadyAnswered(
-            questionIndex + 1,
-            ask.record.questions[questionIndex].header ?? null,
-            answered,
-          ),
-        )
-        .catch((error: unknown) =>
-          log(messages().askConfirmFailed(describeError(error))),
-        );
+      await sendNotice(
+        chatId,
+        messages().otherAlreadyAnswered(
+          questionIndex + 1,
+          ask.record.questions[questionIndex].header ?? null,
+          answered,
+        ),
+      );
 
       return true;
     }
@@ -1218,7 +1225,9 @@ export function createAskMirror({
 
   async function sendNotice(chatId: string, text: string): Promise<void> {
     await api
-      .sendMessage(chatId, text)
+      .sendMessage(chatId, text, {
+        link_preview_options: linkPreviewOptions(appDir),
+      })
       .catch((error: unknown) =>
         log(messages().askConfirmFailed(describeError(error))),
       );
@@ -1251,17 +1260,13 @@ export function createAskMirror({
       awaitingOther: stopWaiting(sent.awaitingOther, questionIndex),
     });
 
-    await api
-      .sendMessage(
-        chatId,
-        messages().otherNeedsPrompt(
-          questionIndex + 1,
-          record.questions[questionIndex].header ?? null,
-        ),
-      )
-      .catch((error: unknown) =>
-        log(messages().askConfirmFailed(describeError(error))),
-      );
+    await sendNotice(
+      chatId,
+      messages().otherNeedsPrompt(
+        questionIndex + 1,
+        record.questions[questionIndex].header ?? null,
+      ),
+    );
   }
 
   function held(): number {

@@ -21,12 +21,13 @@ O setup completo roda estas etapas, sempre nesta ordem, e termina com a verifica
 | 9   | ⏳ Tempo de espera          | Minutos sem resposta no terminal antes de levar ao Telegram                                       |
 | 10  | 🔔 Lembrete                 | Minutos que uma pergunta de múltipla escolha espera no Telegram antes do lembrete para concluí-la |
 | 11  | 🌙 Silêncio                 | Quando nada vai ao Telegram                                                                       |
-| 12  | 🎤 Transcrição de áudio     | A transcrição local das mensagens de voz                                                          |
-| 13  | 📥 Arquivos recebidos       | Quantos dias as fotos e os arquivos que você manda ficam guardados                                |
-| 14  | 🖼 Ilustrações no Telegram   | Os prints e o vídeo que o Claude pode mandar                                                      |
-| 15  | 📊 Statusline               | O indicador do Telegram no rodapé do Claude Code                                                  |
-| 16  | 💻 Comando bcct no terminal | Se o `bcct` fica no seu `PATH`                                                                    |
-| 17  | 🩺 Verificação final        | As checagens do health, no fim                                                                    |
+| 12  | 📰 Prévia de links          | Se os links das mensagens do bot mostram uma prévia embaixo                                       |
+| 13  | 🎤 Transcrição de áudio     | A transcrição local das mensagens de voz                                                          |
+| 14  | 📥 Arquivos recebidos       | Quantos dias as fotos e os arquivos que você manda ficam guardados                                |
+| 15  | 🖼 Ilustrações no Telegram   | Os prints e o vídeo que o Claude pode mandar                                                      |
+| 16  | 📊 Statusline               | O indicador do Telegram no rodapé do Claude Code                                                  |
+| 17  | 💻 Comando bcct no terminal | Se o `bcct` fica no seu `PATH`                                                                    |
+| 18  | 🩺 Verificação final        | As checagens do health, no fim                                                                    |
 
 - **Enter numa resposta vazia confirma o padrão ou mantém a configuração existente.** A opção salva antes vem marcada "(escolhido anteriormente)", e a sugerida, "(Recomendado)".
 - **Rodar de novo não regrava o que não mudou.** O que já estava certo sai com ○ ("mantido", "já instalado").
@@ -47,7 +48,7 @@ flowchart TD
     D -- sim --> E{"Algo a instalar? Seguir?"}
     E -- não --> X
     E -- "sim, ou nada a instalar" --> F["6. Plugins"]
-    F --> H["7 a 16"] --> N["17. Verificação final"]
+    F --> H["7 a 17"] --> N["18. Verificação final"]
 ```
 
 ## 📋 Requisitos
@@ -150,7 +151,11 @@ Quando nada vai ao Telegram. O que vence nessa janela fica guardado para depois,
 | Madrugada                 | 00:00-07:00                            |
 | Customizado               | Início e fim em duas perguntas (HH:MM) |
 
-### 12. 🎤 Transcrição de áudio
+### 12. 📰 Prévia de links
+
+**Ligada** ou **Desligada (padrão)**. Se os links das mensagens do bot mostram a prévia embaixo no Telegram: nos avisos do bot (o card de versão nova, o de opções novas, o aviso de espera e o card de falha) e nas respostas e edições do Claude. Desligada, as mensagens ficam curtas. Vale na próxima mensagem, sem reabrir o `claude --telegram`. A resposta do Claude com tabela sai como Rich Message, que não tem essa opção na API do Telegram, então ela segue como o Telegram mostra. Para mudar, rode `npx @pedromondek/better-claude-code-telegram link-previews` ou `/bcct:link-previews`.
+
+### 13. 🎤 Transcrição de áudio
 
 Transforma em texto as mensagens de voz que você manda no Telegram, na sua máquina, com o `faster-whisper`.
 
@@ -166,17 +171,17 @@ Transforma em texto as mensagens de voz que você manda no Telegram, na sua máq
 - **Desinstalar** (com um modelo instalado) remove os modelos que você escolher.
 - Depois de trocar de modelo, oferece remover os outros instalados.
 
-### 13. 📥 Arquivos recebidos
+### 14. 📥 Arquivos recebidos
 
 Dias para guardar as fotos e os arquivos que você manda no Telegram: 1, 3, **7 (padrão)**, 14, 30, Nunca apagar ou Customizado. O canal limpa a pasta `inbox/` quando abre e a cada hora.
 
-### 14. 🖼 Ilustrações no Telegram
+### 15. 🖼 Ilustrações no Telegram
 
 Se o Claude ilustra o que manda no Telegram com prints e vídeo, que gastam mais tokens: **Desligadas** (padrão), **Só prints (hoje × proposta, área em vermelho)** ou **Prints e vídeo de transição**.
 
 Com uma das duas últimas, pergunta **Revisão antes de enviar**: "Claude confere cada imagem antes de enviar (mais tokens)" ou "Envia direto". Avisa quando falta o Chromium do Playwright e, para o vídeo, quando falta o `ffmpeg`, com o comando para instalar cada um. Vale quando o `claude --telegram` é reaberto.
 
-### 15. 📊 Statusline
+### 16. 📊 Statusline
 
 O indicador do Telegram no rodapé do Claude Code. Veja [O indicador da statusline](#-o-indicador-da-statusline).
 
@@ -194,11 +199,11 @@ O indicador do Telegram no rodapé do Claude Code. Veja [O indicador da statusli
 
 A opção 3 não mexe no `settings.json`: anota o pedido, e o `claude --telegram` o entrega ao Claude como a primeira mensagem da sessão. Isso só acontece quando todo argumento passado começa com `-`; senão, o pedido espera a próxima abertura. Depois de feito, a etapa mostra **"Manter a sua (já com o indicador)"**.
 
-### 16. 💻 Comando bcct no terminal
+### 17. 💻 Comando bcct no terminal
 
 Pergunta se põe o `bcct` no seu `PATH`, para o `bcct setup`, o `bcct health` e os outros funcionarem no terminal sem o `npx`. Sim acrescenta `~/.claude/better-claude-code-telegram/bin` ao `PATH` no `shell.sh`, para os terminais novos; não tira de novo. No Windows nativo, muda também o `PATH` do seu usuário (veja [Windows nativo](../windows/windows.pt-br.md)).
 
-### 17. 🩺 Verificação final
+### 18. 🩺 Verificação final
 
 Roda as checagens do health e mostra o resultado grupo a grupo:
 
@@ -213,14 +218,14 @@ O plugin `bcct` é opcional e não reprova o health.
 
 ## ⌨ Comandos
 
-Cada etapa roda sozinha ou com outras, pelo nome: `language`, `update-mode`, `auto-update`, `new-options`, `new-version-notice`, `plugin`, `token`, `pairing`, `delay`, `reminder`, `quiet-hours`, `transcription`, `inbox`, `visuals`, `statusline` e `path`.
+Cada etapa roda sozinha ou com outras, pelo nome: `language`, `update-mode`, `auto-update`, `new-options`, `new-version-notice`, `plugin`, `token`, `pairing`, `delay`, `reminder`, `quiet-hours`, `link-previews`, `transcription`, `inbox`, `visuals`, `statusline` e `path`.
 
 | Comando                                                      | O que faz                                                                       |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------- |
 | `npx @pedromondek/better-claude-code-telegram`               | O setup completo                                                                |
 | `npx @pedromondek/better-claude-code-telegram delay inbox`   | Só essas etapas                                                                 |
 | `npx @pedromondek/better-claude-code-telegram uninstall`     | Desfaz o setup (veja [Uninstall](#-uninstall))                                  |
-| `bcct setup [<etapa> …]`                                     | O mesmo que o `npx`, com o `bcct` no seu `PATH` (etapa 16)                      |
+| `bcct setup [<etapa> …]`                                     | O mesmo que o `npx`, com o `bcct` no seu `PATH` (etapa 17)                      |
 | `bcct setup --set <configuração> <valor>`                    | Muda uma configuração sem as perguntas (veja abaixo)                            |
 | `bcct setup --show`                                          | Imprime as configurações atuais em JSON                                         |
 | `bcct setup --pending`                                       | Lista as opções do setup ainda sem resposta, com o aviso de opções novas ligado |
@@ -233,13 +238,13 @@ Cada etapa roda sozinha ou com outras, pelo nome: `language`, `update-mode`, `au
 
 Sem o `bcct` no seu `PATH`, o launcher é `~/.claude/better-claude-code-telegram/bin/bcct` (`bcct.cmd` no Windows). Os canais e as versões estão em [Versionamento](../versioning/versioning.pt-br.md).
 
-**`--set`** aceita `language` (`en-us` ou `pt-br`), `update-mode` (`stable` ou `unstable`), `auto-update` (`on` ou `off`), `new-options` (`on` ou `off`: depois que o binário muda de versão, avisa uma vez no início da sessão, no fim do `bcct update` e no Telegram quais opções ainda não têm resposta), `new-version-notice` (`on` ou `off`: uma mensagem no Telegram quando sai uma versão do modo de atualização, conferida no máximo uma vez por dia quando uma sessão abre), `delay` (minutos, 0 para na hora), `delays` (perguntas/permissões/aviso de espera em minutos, como `0/4/4`, ou `off`), `reminder` (minutos que uma pergunta de múltipla escolha espera antes do lembrete para concluí-la, 0 para na hora; 3 por padrão), `quiet-hours` (`HH:MM-HH:MM` ou `off`), `transcription` (`base`, `small`, `medium` ou `off`), `inbox` (dias, ou `off`), `visuals` (`off`, `prints` ou `video`), `visual-review` (`on` ou `off`) e `statusline` (`on`, `after`, `replace`, `custom` ou `off`).
+**`--set`** aceita `language` (`en-us` ou `pt-br`), `update-mode` (`stable` ou `unstable`), `auto-update` (`on` ou `off`), `new-options` (`on` ou `off`: depois que o binário muda de versão, avisa uma vez no início da sessão, no fim do `bcct update` e no Telegram quais opções ainda não têm resposta), `new-version-notice` (`on` ou `off`: uma mensagem no Telegram quando sai uma versão do modo de atualização, conferida no máximo uma vez por dia quando uma sessão abre), `delay` (minutos, 0 para na hora), `delays` (perguntas/permissões/aviso de espera em minutos, como `0/4/4`, ou `off`), `reminder` (minutos que uma pergunta de múltipla escolha espera antes do lembrete para concluí-la, 0 para na hora; 3 por padrão), `quiet-hours` (`HH:MM-HH:MM` ou `off`), `link-previews` (`on` ou `off`: a prévia embaixo dos links das mensagens do bot, desligada por padrão), `transcription` (`base`, `small`, `medium` ou `off`), `inbox` (dias, ou `off`), `visuals` (`off`, `prints` ou `video`), `visual-review` (`on` ou `off`) e `statusline` (`on`, `after`, `replace`, `custom` ou `off`).
 
 **`--fix`** lista o que consegue consertar e o que só recomenda. Conserta `shell` (o `shell.sh` e a linha do rc), `protection` (a regra de deny do token), `app` (a permissão da pasta do app) e `update` (roda o `bcct update`). O `--fix --yes` aplica todos; o `--only shell,protection` escolhe.
 
-Idioma, tempo de espera, silêncio, transcrição, arquivos recebidos e statusline valem na hora. Plugins, token, pareamento e ilustrações valem quando o `claude --telegram` é reaberto.
+Idioma, tempo de espera, silêncio, prévia de links, transcrição, arquivos recebidos e statusline valem na hora. Plugins, token, pareamento e ilustrações valem quando o `claude --telegram` é reaberto.
 
-**Dentro do Claude Code**, com o plugin `bcct`: o `/bcct:language`, o `/bcct:update-mode`, o `/bcct:auto-update`, o `/bcct:new-options`, o `/bcct:new-version-notice`, o `/bcct:delay`, o `/bcct:quiet-hours`, o `/bcct:transcription`, o `/bcct:inbox`, o `/bcct:visuals` e o `/bcct:statusline` mudam as configurações pelo `bcct setup --set`; o `/bcct:health` roda as checagens e oferece os consertos; o `/bcct:update` atualiza; o `/bcct:release` manda na hora o que o tempo de espera ou o silêncio seguram. O `/bcct:setup`, o `/bcct:token`, o `/bcct:pairing` e o `/bcct:uninstall` só mostram o comando para rodar no seu terminal, porque precisam do token, de um código ou das perguntas.
+**Dentro do Claude Code**, com o plugin `bcct`: o `/bcct:language`, o `/bcct:update-mode`, o `/bcct:auto-update`, o `/bcct:new-options`, o `/bcct:new-version-notice`, o `/bcct:delay`, o `/bcct:quiet-hours`, o `/bcct:link-previews`, o `/bcct:transcription`, o `/bcct:inbox`, o `/bcct:visuals` e o `/bcct:statusline` mudam as configurações pelo `bcct setup --set`; o `/bcct:health` roda as checagens e oferece os consertos; o `/bcct:update` atualiza; o `/bcct:release` manda na hora o que o tempo de espera ou o silêncio seguram. O `/bcct:setup`, o `/bcct:token`, o `/bcct:pairing` e o `/bcct:uninstall` só mostram o comando para rodar no seu terminal, porque precisam do token, de um código ou das perguntas.
 
 ## 🔄 Atualizações
 
@@ -258,19 +263,19 @@ O bcct se atualiza de três jeitos, e o modo de atualização decide quais vers�
 
 **Configuração e estado do projeto**, em `~/.claude/better-claude-code-telegram/` (ou no `BETTER_CC_TELEGRAM_DIR`):
 
-| Arquivo                     | Conteúdo                                                                                                                                                                                                                     |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `better-cc-telegram.json`   | `language`, `updateMode`, `autoUpdate`, `newOptions`, `newVersionNotice`, `delayMinutes`, `delays`, `quietHours`, `transcription`, `inboxRetentionDays`, `visuals`, `visualReview`, `statuslineCustomized` e `commandOnPath` |
-| `better-cc-telegram.log`    | O que as extensões do canal fizeram (zera ao passar de 1 MB)                                                                                                                                                                 |
-| `bin/`                      | O launcher `bcct`, a versão ativa (`current`), as versões instaladas (`versions/`) e a atualização que o plugin começou (`update.json`, `update.lock`)                                                                       |
-| `notices.json`              | A versão do binário cujas opções sem resposta já foram avisadas e a última conferência diária de versão nova                                                                                                                 |
-| `shell.sh`                  | A função `claude` e, com a etapa 16, a entrada do `PATH`                                                                                                                                                                     |
-| `health.json`               | Se o bot está recebendo, lido pela statusline e pelo health                                                                                                                                                                  |
-| `launch.json`               | Quando o `claude --telegram` abriu, para o indicador mostrar "conectando…"                                                                                                                                                   |
-| `statusline-previous.json`  | A sua statusline, quando o indicador vai junto dela ou no lugar dela                                                                                                                                                         |
-| `statusline-customize.json` | O pedido ao Claude para juntar o indicador à sua statusline, até ser entregue                                                                                                                                                |
-| `asks/`, `pings/`           | Perguntas e avisos pendentes                                                                                                                                                                                                 |
-| `whisper/venv/`             | O ambiente Python da transcrição                                                                                                                                                                                             |
+| Arquivo                     | Conteúdo                                                                                                                                                                                                                                     |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `better-cc-telegram.json`   | `language`, `updateMode`, `autoUpdate`, `newOptions`, `newVersionNotice`, `delayMinutes`, `delays`, `quietHours`, `linkPreviews`, `transcription`, `inboxRetentionDays`, `visuals`, `visualReview`, `statuslineCustomized` e `commandOnPath` |
+| `better-cc-telegram.log`    | O que as extensões do canal fizeram (zera ao passar de 1 MB)                                                                                                                                                                                 |
+| `bin/`                      | O launcher `bcct`, a versão ativa (`current`), as versões instaladas (`versions/`) e a atualização que o plugin começou (`update.json`, `update.lock`)                                                                                       |
+| `notices.json`              | A versão do binário cujas opções sem resposta já foram avisadas e a última conferência diária de versão nova                                                                                                                                 |
+| `shell.sh`                  | A função `claude` e, com a etapa 17, a entrada do `PATH`                                                                                                                                                                                     |
+| `health.json`               | Se o bot está recebendo, lido pela statusline e pelo health                                                                                                                                                                                  |
+| `launch.json`               | Quando o `claude --telegram` abriu, para o indicador mostrar "conectando…"                                                                                                                                                                   |
+| `statusline-previous.json`  | A sua statusline, quando o indicador vai junto dela ou no lugar dela                                                                                                                                                                         |
+| `statusline-customize.json` | O pedido ao Claude para juntar o indicador à sua statusline, até ser entregue                                                                                                                                                                |
+| `asks/`, `pings/`           | Perguntas e avisos pendentes                                                                                                                                                                                                                 |
+| `whisper/venv/`             | O ambiente Python da transcrição                                                                                                                                                                                                             |
 
 **Arquivos do plugin oficial do canal**, em `~/.claude/channels/telegram/` (ou no `TELEGRAM_STATE_DIR`): `.env` (o token), `access.json` (a conta pareada), `inbox/` (o que você manda) e `bot.pid`.
 
@@ -333,7 +338,7 @@ O `claude`, o `bun` e o `uv` ficam instalados. No fim, ele pede para abrir um te
 - **Nunca mande token, senha, chave ou `.env` pelo Telegram.** A conversa com bot não tem criptografia de ponta a ponta, e o Claude é instruído a não enviar segredos por lá. Pelo mesmo motivo, deixe as ilustrações desligadas numa tela com dado sensível: os prints e vídeos mostram o que estiver na tela.
 - **Root, admin ou sudo** dão ao Claude, e a quem estiver na sua conta do Telegram, a máquina inteira. Use um usuário comum quando der; o health avisa quando roda como root.
 - **Grupos:** desligue no @BotFather (`/setjoingroups` → `Disable`). O setup e o health avisam quando o bot aceita grupos.
-- **Arquivos recebidos** são apagados depois do prazo escolhido na etapa 13.
+- **Arquivos recebidos** são apagados depois do prazo escolhido na etapa 14.
 - **Recomendado, fora do setup:** acrescente ao seu `~/.claude/settings.json` regras `deny` para `~/.ssh`, `~/.aws` e outras credenciais. O setup não faz isso por você, porque é uma política sua, além deste projeto.
 - **Botão de pânico:** no @BotFather, `/revoke` invalida o token na hora. Depois, o `npx @pedromondek/better-claude-code-telegram token` grava o novo. O mesmo serve para trocar o token de tempos em tempos.
 

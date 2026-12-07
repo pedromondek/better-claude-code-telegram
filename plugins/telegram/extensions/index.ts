@@ -2,7 +2,12 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { createAskMirror, type AskMirror } from "./ask-mirror.ts";
-import { defaultAppDir, readInboxRetentionDays, readLocale } from "./config.ts";
+import {
+  defaultAppDir,
+  linkPreviewOptions,
+  readInboxRetentionDays,
+  readLocale,
+} from "./config.ts";
 import { describeError, messagesFor, type Messages } from "./i18n.ts";
 import { cleanInbox } from "./inbox-cleanup.ts";
 import { createFileLog, writeHealth, type Log } from "./log.ts";
@@ -56,6 +61,7 @@ export interface Extensions {
     messageId: number,
     text: string,
   ) => Promise<boolean>;
+  linkPreviewOptions: () => { is_disabled: boolean };
 }
 
 const TICK_MS = 2000;
@@ -154,5 +160,7 @@ export function createExtensions({
       editRichMessage(options.api, chatId, messageId, text, (error) =>
         log(messages().richEditRefused(error)),
       ),
+    linkPreviewOptions: (): { is_disabled: boolean } =>
+      linkPreviewOptions(appDir),
   };
 }

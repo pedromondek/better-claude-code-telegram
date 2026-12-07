@@ -22,7 +22,7 @@ use bcct::version_check::GITHUB_API_ROOT_ENV;
 use serde_json::{Value, json};
 use support::sandbox;
 
-const ANSWERED: &str = r#"{"language":"en-us","updateMode":"stable","autoUpdate":true,"newOptions":true,"newVersionNotice":false,"delayMinutes":4,"delays":{"reminder":3},"quietHours":null,"transcription":null,"inboxRetentionDays":7,"visuals":"off"}"#;
+const ANSWERED: &str = r#"{"language":"en-us","updateMode":"stable","autoUpdate":true,"newOptions":true,"newVersionNotice":false,"delayMinutes":4,"delays":{"reminder":3},"quietHours":null,"linkPreviews":false,"transcription":null,"inboxRetentionDays":7,"visuals":"off"}"#;
 
 fn plugin_at(root: &Path, version: &str) -> PathBuf {
     let dir = root.join("plugin");
@@ -204,7 +204,7 @@ fn tells_the_options_without_an_answer_once_per_binary_version_also_on_telegram(
     let root = folder.path();
     let app = app(
         root,
-        r#"{"language":"pt-br","delayMinutes":4,"delays":{"reminder":3},"quietHours":null,"transcription":null,"inboxRetentionDays":7,"visuals":"off","newVersionNotice":false}"#,
+        r#"{"language":"pt-br","delayMinutes":4,"delays":{"reminder":3},"quietHours":null,"linkPreviews":false,"transcription":null,"inboxRetentionDays":7,"visuals":"off","newVersionNotice":false}"#,
     );
     let first = shown(root, &[], "0.2.0");
     let output = parsed(&first.output);

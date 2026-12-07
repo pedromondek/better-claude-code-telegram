@@ -1155,6 +1155,40 @@ describe.skipIf(!canRun)(
       expect(fork.sentMessages().at(-1)?.params.text).toBe("no table");
     });
 
+    it("sends and edits Claude's text without a link preview until the setup turns it on", async (): Promise<void> => {
+      await callTool("reply", {
+        chat_id: CHAT_ID,
+        text: "docs at https://example.com",
+      });
+      await callTool("edit_message", {
+        chat_id: CHAT_ID,
+        message_id: "1001",
+        text: "now https://example.com/v2",
+      });
+
+      expect(fork.sentMessages().at(-1)?.params.link_preview_options).toEqual({
+        is_disabled: true,
+      });
+      expect(
+        callsOf("editMessageText").at(-1)?.params.link_preview_options,
+      ).toEqual({ is_disabled: true });
+
+      writeFileSync(
+        join(fork.appDir, "better-cc-telegram.json"),
+        JSON.stringify({ linkPreviews: true }),
+      );
+      await callTool("reply", {
+        chat_id: CHAT_ID,
+        text: "docs at https://example.com",
+      });
+
+      expect(fork.sentMessages().at(-1)?.params.link_preview_options).toEqual({
+        is_disabled: false,
+      });
+
+      rmSync(join(fork.appDir, "better-cc-telegram.json"));
+    });
+
     it("edits a message into a Rich Message when the new text has a table", async (): Promise<void> => {
       const result = await callTool("edit_message", {
         chat_id: CHAT_ID,

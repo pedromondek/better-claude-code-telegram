@@ -216,16 +216,23 @@ pub fn read_auto_update(config: &Map<String, Value>) -> bool {
 
 pub const NEW_OPTIONS_KEY: &str = "newOptions";
 pub const NEW_VERSION_NOTICE_KEY: &str = "newVersionNotice";
+pub const LINK_PREVIEWS_KEY: &str = "linkPreviews";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Switch {
     AutoUpdate,
     NewOptions,
     NewVersionNotice,
+    LinkPreviews,
 }
 
 impl Switch {
-    pub const ALL: [Self; 3] = [Self::AutoUpdate, Self::NewOptions, Self::NewVersionNotice];
+    pub const ALL: [Self; 4] = [
+        Self::AutoUpdate,
+        Self::NewOptions,
+        Self::NewVersionNotice,
+        Self::LinkPreviews,
+    ];
 
     #[must_use]
     pub const fn step(self) -> &'static str {
@@ -233,7 +240,13 @@ impl Switch {
             Self::AutoUpdate => "auto-update",
             Self::NewOptions => "new-options",
             Self::NewVersionNotice => "new-version-notice",
+            Self::LinkPreviews => "link-previews",
         }
+    }
+
+    #[must_use]
+    pub const fn default_on(self) -> bool {
+        !matches!(self, Self::LinkPreviews)
     }
 
     #[must_use]
@@ -242,6 +255,7 @@ impl Switch {
             Self::AutoUpdate => messages.setting_hints.auto_update,
             Self::NewOptions => messages.setting_hints.new_options,
             Self::NewVersionNotice => messages.setting_hints.new_version_notice,
+            Self::LinkPreviews => messages.setting_hints.link_previews,
         }
     }
 
@@ -251,6 +265,7 @@ impl Switch {
             Self::AutoUpdate => AUTO_UPDATE_KEY,
             Self::NewOptions => NEW_OPTIONS_KEY,
             Self::NewVersionNotice => NEW_VERSION_NOTICE_KEY,
+            Self::LinkPreviews => LINK_PREVIEWS_KEY,
         }
     }
 
@@ -260,6 +275,7 @@ impl Switch {
             Self::AutoUpdate => &messages.auto_update,
             Self::NewOptions => &messages.new_options,
             Self::NewVersionNotice => &messages.new_version_notice,
+            Self::LinkPreviews => &messages.link_previews,
         }
     }
 
@@ -269,13 +285,17 @@ impl Switch {
             Self::AutoUpdate => messages.step_titles.auto_update,
             Self::NewOptions => messages.step_titles.new_options,
             Self::NewVersionNotice => messages.step_titles.new_version_notice,
+            Self::LinkPreviews => messages.step_titles.link_previews,
         }
     }
 }
 
 #[must_use]
 pub fn read_switch(config: &Map<String, Value>, switch: Switch) -> bool {
-    config.get(switch.key()) != Some(&Value::Bool(false))
+    match config.get(switch.key()) {
+        Some(Value::Bool(saved)) => *saved,
+        _ => switch.default_on(),
+    }
 }
 
 #[must_use]
@@ -504,6 +524,36 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_link_previews_as_off_unless_true_is_saved() {
+        assert_eq!(LINK_PREVIEWS_KEY, "linkPreviews");
+
+        let read = |value: Value| {
+            read_switch(
+                &config(json!({ LINK_PREVIEWS_KEY: value })),
+                Switch::LinkPreviews,
+            )
+        };
+
+        assert!(read(json!(true)));
+        assert!(!read(json!(false)));
+        assert!(!read(json!("true")));
+        assert!(!read(json!(1)));
+        assert!(!read_switch(&Map::new(), Switch::LinkPreviews));
+        assert!(!read_switch(
+            &config(json!({ NEW_OPTIONS_KEY: true })),
+            Switch::LinkPreviews
+        ));
+    }
+
+    #[test]
+    fn turns_on_by_default_every_switch_but_the_link_previews() {
+        assert_eq!(
+            Switch::ALL.map(Switch::default_on),
+            [true, true, true, false]
+        );
+    }
+
+    #[test]
     fn names_the_key_and_the_texts_of_each_switch() {
         use crate::messages::{EN_US, PT_BR};
 
@@ -530,13 +580,25 @@ mod tests {
             Switch::NewVersionNotice.title(&PT_BR),
             "Aviso de versão nova"
         );
+        assert_eq!(Switch::LinkPreviews.key(), LINK_PREVIEWS_KEY);
+        assert_eq!(Switch::LinkPreviews.title(&EN_US), "Link previews");
+        assert_eq!(Switch::LinkPreviews.title(&PT_BR), "Prévia de links");
+        assert_eq!(
+            Switch::LinkPreviews.texts(&EN_US).question,
+            "Show a preview under the links in the messages of the bot?"
+        );
         assert_eq!(
             Switch::ALL.map(Switch::step),
-            ["auto-update", "new-options", "new-version-notice"]
+            [
+                "auto-update",
+                "new-options",
+                "new-version-notice",
+                "link-previews"
+            ]
         );
         assert_eq!(
             Switch::ALL.map(|switch| switch.hint(&PT_BR)),
-            ["on ou off"; 3]
+            ["on ou off"; 4]
         );
         assert_eq!(Switch::NewOptions.hint(&EN_US), "on or off");
     }

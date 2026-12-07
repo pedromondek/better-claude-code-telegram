@@ -16,6 +16,8 @@ import {
   readConfig,
   readDelayMinutes,
   readInboxRetentionDays,
+  LINK_PREVIEWS_KEY,
+  readLinkPreviews,
   readLocale,
   readQuietHours,
   readTranscriptionSetting,
@@ -330,6 +332,37 @@ describe("readQuietHours", () => {
 
     writeConfig({ quietHours: { start: "22:00", end: ["08:00"] } });
     expect(readQuietHours(appDir)).toBeNull();
+  });
+});
+
+describe("readLinkPreviews", () => {
+  it("reads the key the bcct setup saves", (): void => {
+    expect(LINK_PREVIEWS_KEY).toBe("linkPreviews");
+  });
+
+  it("turns the previews on only when true is saved", (): void => {
+    expect(readLinkPreviews(appDir)).toBe(false);
+
+    writeConfig({ linkPreviews: true });
+    expect(readLinkPreviews(appDir)).toBe(true);
+
+    writeConfig({ linkPreviews: false });
+    expect(readLinkPreviews(appDir)).toBe(false);
+  });
+
+  it.each([["true"], [1], [null], [{}]])(
+    "keeps the previews off when the saved value is %j",
+    (value): void => {
+      writeConfig({ linkPreviews: value });
+
+      expect(readLinkPreviews(appDir)).toBe(false);
+    },
+  );
+
+  it("keeps the previews off when the config file is broken", (): void => {
+    writeFileSync(join(appDir, CONFIG_FILE), "{ not json");
+
+    expect(readLinkPreviews(appDir)).toBe(false);
   });
 });
 

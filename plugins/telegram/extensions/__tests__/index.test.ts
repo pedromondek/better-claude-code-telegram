@@ -176,7 +176,7 @@ afterEach(() => {
   rmSync(appDir, { recursive: true, force: true });
 });
 
-describe("createExtensions › Rich Message", () => {
+describe("createExtensions › Rich Message and link previews", () => {
   it("sends a reply with a table as a Rich Message in reply to the message asked", async () => {
     const ids = await build().sendRichReply("42", TABLE, () => 9);
 
@@ -227,6 +227,17 @@ describe("createExtensions › Rich Message", () => {
         expect.objectContaining({ html: TABLE_HTML }),
       ],
     ]);
+  });
+
+  it("turns the link previews off unless the setup saved them on", () => {
+    expect(build().linkPreviewOptions()).toEqual({ is_disabled: true });
+
+    writeFileSync(
+      join(appDir, CONFIG_FILE),
+      JSON.stringify({ linkPreviews: true }),
+    );
+
+    expect(build().linkPreviewOptions()).toEqual({ is_disabled: false });
   });
 });
 

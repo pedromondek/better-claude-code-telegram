@@ -586,6 +586,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
             const sent = await bot.api.sendMessage(chat_id, chunks[i], {
               ...(shouldReplyTo ? { reply_parameters: { message_id: reply_to } } : {}),
               ...(parseMode ? { parse_mode: parseMode } : {}),
+              link_preview_options: extensions.linkPreviewOptions(),
             })
             sentIds.push(sent.message_id)
           }
@@ -658,7 +659,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
           args.chat_id as string,
           Number(args.message_id),
           args.text as string,
-          ...(editParseMode ? [{ parse_mode: editParseMode }] : []),
+          { ...(editParseMode ? { parse_mode: editParseMode } : {}), link_preview_options: extensions.linkPreviewOptions() },
         )
         const id = typeof edited === 'object' ? edited.message_id : args.message_id
         return { content: [{ type: 'text', text: `edited (id: ${id})` }] }
