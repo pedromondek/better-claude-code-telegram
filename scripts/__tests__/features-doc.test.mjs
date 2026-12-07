@@ -129,6 +129,54 @@ describe("buildFeaturesDocs", () => {
     expect(docs["pt-br"]).not.toMatch(/mp4-pt|!\[/u);
   });
 
+  it.each([
+    [
+      "a title",
+      '![Buttons](https://example.com/x.gif "Demo")',
+      "https://example.com/x.gif",
+    ],
+    [
+      "angle brackets",
+      "![Buttons](<https://example.com/x.gif>)",
+      "https://example.com/x.gif",
+    ],
+    [
+      "balanced parentheses",
+      "![Buttons](https://example.com/demo(v2).gif)",
+      "https://example.com/demo(v2).gif",
+    ],
+    [
+      "a space inside angle brackets",
+      "![Buttons](<https://example.com/a b.gif>)",
+      "<https://example.com/a b.gif>",
+    ],
+    [
+      "a closing parenthesis inside angle brackets",
+      "![Buttons](<https://example.com/a)b.gif>)",
+      "<https://example.com/a)b.gif>",
+    ],
+    [
+      "an opening parenthesis inside angle brackets",
+      "![Buttons](<https://example.com/a(b.gif>)",
+      "<https://example.com/a(b.gif>",
+    ],
+  ])(
+    "turns a GIF written with %s into the demo link, as the release reads it",
+    (_case, image, destination) => {
+      const docs = buildFeaturesDocs([
+        release("docs/releases/0.1.0/alpha.1.md", {
+          en: BUTTONS.en.map((line) =>
+            line.includes("gif-1") ? `  ${image}` : line,
+          ),
+          pt: BUTTONS.pt,
+        }),
+      ]);
+
+      expect(docs["en-us"]).toContain(`  [▶ Demo](${destination})`);
+      expect(docs["en-us"]).not.toContain("![");
+    },
+  );
+
   it("leaves out the summary, the fixes and the areas with no ✨ item", () => {
     const docs = buildFeaturesDocs([
       release("docs/releases/0.1.0/alpha.1.md", BUTTONS),

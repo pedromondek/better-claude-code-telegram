@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { IMAGE_LINE, imageDestination } from "./release-opening.mjs";
 import { compareVersions } from "./release-order.mjs";
 import {
   ENGLISH_BLOCK,
@@ -28,7 +29,8 @@ const AREA_HEADING = "### ";
 const ITEM = /^- (✨|🔥) \*\*(.+?)\*\*/u;
 const NEW = "✨";
 const ITEM_BODY_LINE = /^(?:\s+\S|\s*$)/u;
-const IMAGE_LINE = /^(\s*)!\[[^\]]*\]\((\S+)\)\s*$/u;
+const INDENT = /^\s*/u;
+const ANGLE_NEEDED = /[\s()]/u;
 const DEMO_LABEL = { "en-us": "▶ Demo", "pt-br": "▶ Demonstração" };
 const HEADER = {
   "en-us": [
@@ -92,9 +94,15 @@ function languageParts(text, file) {
 function demoLink(line, language) {
   const image = IMAGE_LINE.exec(line);
 
-  return image === null
-    ? line
-    : `${image[1]}[${DEMO_LABEL[language]}](${image[2]})`;
+  if (image === null) {
+    return line;
+  }
+
+  const url = imageDestination(image);
+  const destination =
+    image[1] !== undefined && ANGLE_NEEDED.test(url) ? `<${url}>` : url;
+
+  return `${INDENT.exec(line)[0]}[${DEMO_LABEL[language]}](${destination})`;
 }
 
 function itemLines(lines, language) {
