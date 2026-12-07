@@ -29,6 +29,7 @@ import {
   prepareRelease,
   pullRequestBody,
   collectReleased,
+  mediaStatus,
   npmVersions,
   releaseBranch,
   run,
@@ -59,7 +60,12 @@ function copyProject(version) {
   setVersion(root, version);
 }
 
-function fakeGithub({ refs = [], failOn = null } = {}) {
+function fakeGithub({
+  refs = [],
+  failOn = null,
+  body = "",
+  comments = [],
+} = {}) {
   const calls = [];
   const fail = (step) => {
     if (failOn === step) {
@@ -86,6 +92,20 @@ function fakeGithub({ refs = [], failOn = null } = {}) {
       fail("openPullRequest");
 
       return "https://github.com/owner/repo/pull/7";
+    },
+    pullRequestBody: (number) => {
+      calls.push(["pullRequestBody", number]);
+
+      return body;
+    },
+    pullRequestComments: (number) => {
+      calls.push(["pullRequestComments", number]);
+
+      return comments;
+    },
+    commentPullRequest: (number, comment) => {
+      calls.push(["commentPullRequest", number, comment]);
+      fail("commentPullRequest");
     },
   };
 }
@@ -411,6 +431,101 @@ describe("notesProblem", () => {
       `the description needs the notes between one ${NOTES_START} and one ${NOTES_END}`,
     );
   });
+
+  it("stops written notes whose media do not answer without a login", () => {
+    expect(
+      notesProblem(notesBody(WRITTEN_NOTES), NOTES_VERSION, {
+        render,
+        statusOf: (url) => (url === ATTACHMENT("pre-pt") ? 404 : 200),
+      }),
+    ).toBe(
+      [
+        "1 media of the notes does not answer without a login, and the announcement downloads it that way:",
+        `  ${ATTACHMENT("pre-pt")} (404)`,
+        "  GitHub keeps an attachment private until a published comment or description shows it: run npm run release:pr -- show-media with the pull request in PR_NUMBER, then edit the description to run this check again",
+      ].join("\n"),
+    );
+  });
+
+  it("asks the media only once the openings are right", () => {
+    const asked = [];
+
+    expect(
+      notesProblem(notesBody(WRITTEN_NOTES), "0.1.0", {
+        render,
+        statusOf: (url) => {
+          asked.push(url);
+
+          return 404;
+        },
+      }),
+    ).toContain("the notes have no opening animation for @bcct_tips");
+    expect(asked).toEqual([]);
+  });
+
+  it("lets written notes through when every media answers without a login", () => {
+    expect(
+      notesProblem(notesBody(WRITTEN_NOTES), NOTES_VERSION, {
+        render,
+        statusOf: () => 200,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("mediaStatus", () => {
+  it("asks curl for the status code without a login, following redirects", () => {
+    const calls = [];
+    const statusOf = mediaStatus((file, args) => {
+      calls.push([file, args]);
+
+      return "206";
+    });
+
+    expect(statusOf(ATTACHMENT("a"))).toBe(206);
+    expect(calls).toEqual([
+      [
+        "curl",
+        [
+          "--disable",
+          "--globoff",
+          "--silent",
+          "--location",
+          "--range",
+          "0-0",
+          "--max-time",
+          "30",
+          "--output",
+          "/dev/null",
+          "--write-out",
+          "%{http_code}",
+          ATTACHMENT("a"),
+        ],
+      ],
+    ]);
+  });
+
+  it("passes a URL with brackets and braces to curl as it is, with globbing off", () => {
+    const calls = [];
+    const url = "https://example.com/demo[1-2]{a,b}.gif";
+
+    mediaStatus((_file, args) => {
+      calls.push(args);
+
+      return "206";
+    })(url);
+
+    expect(calls[0].slice(0, 2)).toEqual(["--disable", "--globoff"]);
+    expect(calls[0].at(-1)).toBe(url);
+  });
+
+  it("gives 0 when curl fails", () => {
+    const statusOf = mediaStatus(() => {
+      throw new Error("could not resolve host");
+    });
+
+    expect(statusOf(ATTACHMENT("a"))).toBe(0);
+  });
 });
 
 describe("prepareRelease", () => {
@@ -674,7 +789,13 @@ describe("prepareRelease", () => {
 describe("run", () => {
   function runWith(
     args,
-    { env = {}, github = fakeGithub(), released = sources() } = {},
+    {
+      env = {},
+      github = fakeGithub(),
+      released = sources(),
+      statusOf = () => 200,
+      waits = [],
+    } = {},
   ) {
     const out = [];
     const err = [];
@@ -687,6 +808,8 @@ describe("run", () => {
       released,
       github,
       render,
+      statusOf,
+      wait: (ms) => waits.push(ms),
       out: (line) => out.push(line),
       err: (line) => err.push(line),
     });
@@ -1119,6 +1242,258 @@ describe("run", () => {
     });
   });
 
+  it("check-notes asks every media without a login", () => {
+    expect(
+      runWith(["check-notes"], {
+        env: {
+          PR_BODY: notesBody(WRITTEN_NOTES),
+          PR_BRANCH: `release/v${NOTES_VERSION}`,
+        },
+        statusOf: () => 404,
+      }).err[0],
+    ).toMatch(/^✗ 3 media of the notes do not answer without a login/u);
+  });
+
+  describe("show-media", () => {
+    const PRIVATE = [ATTACHMENT("pre-en"), ATTACHMENT("pre-pt")];
+
+    function statuses(privateUrls, { opensAfter = 1 } = {}) {
+      const asked = {};
+
+      return (url) => {
+        asked[url] = (asked[url] ?? 0) + 1;
+
+        return privateUrls.includes(url) && asked[url] <= opensAfter
+          ? 404
+          : 200;
+      };
+    }
+
+    const ALL = [ATTACHMENT("gif-en"), ...PRIVATE];
+    const mediaComment = (urls) =>
+      [
+        "The media of the release notes, shown here so GitHub serves them without a login to the announcement:",
+        ...urls.flatMap((url) => ["", url]),
+      ].join("\n");
+
+    it("comments every media that only a hidden comment holds and waits until they answer", () => {
+      const github = fakeGithub({ body: notesBody(WRITTEN_NOTES) });
+      const waits = [];
+
+      expect(
+        runWith(["show-media"], {
+          env: { PR_NUMBER: "97" },
+          github,
+          statusOf: statuses(PRIVATE),
+          waits,
+        }),
+      ).toEqual({
+        code: 0,
+        out: [
+          "✓ 2 media are shown in a new comment of #97, and the 3 answer without a login",
+        ],
+        err: [],
+      });
+      expect(github.calls).toEqual([
+        ["pullRequestBody", "97"],
+        ["pullRequestComments", "97"],
+        ["commentPullRequest", "97", mediaComment(PRIVATE)],
+      ]);
+      expect(waits).toEqual([5000]);
+    });
+
+    it("comments a media that answers now, since it stops answering once no text shows it", () => {
+      const github = fakeGithub({ body: notesBody(WRITTEN_NOTES) });
+
+      expect(
+        runWith(["show-media"], {
+          env: { PR_NUMBER: "97" },
+          github,
+          statusOf: () => 206,
+        }).code,
+      ).toBe(0);
+      expect(github.calls.at(-1)).toEqual([
+        "commentPullRequest",
+        "97",
+        mediaComment(PRIVATE),
+      ]);
+    });
+
+    it("comments only the media no earlier comment shows", () => {
+      const github = fakeGithub({
+        body: notesBody(WRITTEN_NOTES),
+        comments: [`Shown before:\n\n${PRIVATE[0]}`],
+      });
+
+      runWith(["show-media"], { env: { PR_NUMBER: "97" }, github });
+
+      expect(github.calls.at(-1)).toEqual([
+        "commentPullRequest",
+        "97",
+        mediaComment([PRIVATE[1]]),
+      ]);
+    });
+
+    it("comments a media an earlier comment holds only inside a hidden comment", () => {
+      const github = fakeGithub({
+        body: notesBody(WRITTEN_NOTES),
+        comments: [
+          `Earlier note <!-- ${PRIVATE[0]} -->\n<!--\n${PRIVATE[1]}\n-->`,
+        ],
+      });
+
+      runWith(["show-media"], { env: { PR_NUMBER: "97" }, github });
+
+      expect(github.calls.at(-1)).toEqual([
+        "commentPullRequest",
+        "97",
+        mediaComment(PRIVATE),
+      ]);
+    });
+
+    it("takes as hidden a media after a comment that never closes, and as shown one before it", () => {
+      const github = fakeGithub({
+        body: notesBody(WRITTEN_NOTES),
+        comments: [`${PRIVATE[0]}\n<!-- unfinished\n${PRIVATE[1]}`],
+      });
+
+      runWith(["show-media"], { env: { PR_NUMBER: "97" }, github });
+
+      expect(github.calls.at(-1)).toEqual([
+        "commentPullRequest",
+        "97",
+        mediaComment([PRIVATE[1]]),
+      ]);
+    });
+
+    it("leaves out of the comment the image the description already shows", () => {
+      const github = fakeGithub({ body: notesBody(WRITTEN_NOTES) });
+
+      runWith(["show-media"], { env: { PR_NUMBER: "97" }, github });
+
+      expect(github.calls.at(-1)[2]).not.toContain(ALL[0]);
+    });
+
+    it("waits between checks while GitHub has not opened them yet", () => {
+      const waits = [];
+
+      expect(
+        runWith(["show-media"], {
+          env: { PR_NUMBER: "97" },
+          github: fakeGithub({ body: notesBody(WRITTEN_NOTES) }),
+          statusOf: statuses(PRIVATE, { opensAfter: 3 }),
+          waits,
+        }).code,
+      ).toBe(0);
+      expect(waits).toEqual([5000, 5000, 5000]);
+    });
+
+    it("exits 1 naming the media still private after a minute of checks", () => {
+      const waits = [];
+
+      expect(
+        runWith(["show-media"], {
+          env: { PR_NUMBER: "97" },
+          github: fakeGithub({ body: notesBody(WRITTEN_NOTES) }),
+          statusOf: (url) => (url === PRIVATE[1] ? 404 : 200),
+          waits,
+        }),
+      ).toEqual({
+        code: 1,
+        out: [],
+        err: [
+          `✗ 1 media still does not answer without a login after the comment on #97:\n  ${PRIVATE[1]} (404)`,
+        ],
+      });
+      expect(waits).toEqual(Array.from({ length: 11 }, () => 5000));
+    });
+
+    it("asks and comments only the https media of the description", () => {
+      const asked = [];
+      const github = fakeGithub({
+        body: notesBody(`${WRITTEN_NOTES}\n  ![local](./demo.gif)`),
+      });
+
+      expect(
+        runWith(["show-media"], {
+          env: { PR_NUMBER: "97" },
+          github,
+          statusOf: (url) => {
+            asked.push(url);
+
+            return 200;
+          },
+        }).out,
+      ).toEqual([
+        "✓ 2 media are shown in a new comment of #97, and the 3 answer without a login",
+      ]);
+      expect(asked).not.toContain("./demo.gif");
+      expect(github.calls.at(-1)).toEqual([
+        "commentPullRequest",
+        "97",
+        mediaComment(PRIVATE),
+      ]);
+    });
+
+    it("comments nothing when earlier comments show every media that answers", () => {
+      const github = fakeGithub({
+        body: notesBody(WRITTEN_NOTES),
+        comments: [PRIVATE.join("\n")],
+      });
+
+      expect(
+        runWith(["show-media"], { env: { PR_NUMBER: "97" }, github }),
+      ).toEqual({
+        code: 0,
+        out: [
+          "✓ the 3 media of #97 are shown in a comment and answer without a login",
+        ],
+        err: [],
+      });
+      expect(github.calls).toEqual([
+        ["pullRequestBody", "97"],
+        ["pullRequestComments", "97"],
+      ]);
+    });
+
+    it("exits 1 when the description has no notes", () => {
+      expect(
+        runWith(["show-media"], {
+          env: { PR_NUMBER: "97" },
+          github: fakeGithub({ body: "no notes" }),
+        }),
+      ).toEqual({
+        code: 1,
+        out: [],
+        err: [
+          `✗ the description needs the notes between one ${NOTES_START} and one ${NOTES_END}`,
+        ],
+      });
+    });
+
+    it("exits 1 when the comment fails", () => {
+      expect(
+        runWith(["show-media"], {
+          env: { PR_NUMBER: "97" },
+          github: fakeGithub({
+            body: notesBody(WRITTEN_NOTES),
+            failOn: "commentPullRequest",
+          }),
+          statusOf: statuses(PRIVATE),
+        }),
+      ).toEqual({ code: 1, out: [], err: ["✗ commentPullRequest failed"] });
+    });
+
+    it.each([
+      ["missing", undefined],
+      ["not a number", "abc"],
+    ])("exits 2 with the usage when PR_NUMBER is %s", (_case, number) => {
+      expect(runWith(["show-media"], { env: { PR_NUMBER: number } }).code).toBe(
+        2,
+      );
+    });
+  });
+
   it("check-notes exits 1 with the problem", () => {
     expect(
       runWith(["check-notes"], {
@@ -1155,13 +1530,14 @@ describe("run", () => {
     [["plan", "alpha", "x"]],
     [["check-version", "x"]],
     [["check-notes", "x"]],
+    [["show-media", "x"]],
     [["publish"]],
   ])("a usage error exits 2 with the usage (%j)", (args) => {
     expect(runWith(args)).toEqual({
       code: 2,
       out: [],
       err: [
-        "usage: npm run release:pr -- plan|prepare <alpha|beta|rc|stable|version> | check-version (branch in PR_BRANCH) | check-notes (description in PR_BODY, branch in PR_BRANCH)",
+        "usage: npm run release:pr -- plan|prepare <alpha|beta|rc|stable|version> | check-version (branch in PR_BRANCH) | check-notes (description in PR_BODY, branch in PR_BRANCH) | show-media (pull request in PR_NUMBER)",
       ],
     });
   });

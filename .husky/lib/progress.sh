@@ -66,7 +66,7 @@ progress_live() {
       status=$(ps -o etime= -p "$step_pid" 2>/dev/null | tr -d ' ')
     fi
     printf '\r\033[2K%.*s' "$(($(progress_columns) - 1))" "$frame $step_msg $status"
-    sleep 0.2 >/dev/null 2>&1
+    sleep "${PROGRESS_FRAME_SECONDS:-0.2}" >/dev/null 2>&1
   done
 }
 

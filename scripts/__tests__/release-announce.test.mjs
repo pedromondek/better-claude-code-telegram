@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  ANIMATION_LIMIT_BYTES,
   buildAnnouncements,
   captionsProblem,
   ghGithub,
@@ -22,6 +23,7 @@ import {
   legendAlert,
   updateAlert,
 } from "../release-notes-layout.mjs";
+import { mediaUrls } from "../release-opening.mjs";
 import { ANNOUNCE_CHANNELS } from "../release.constants.mjs";
 import { visibleLengthOf } from "./fixtures/visible-length.mjs";
 
@@ -494,6 +496,7 @@ async function announceWith({
   fetch: fetchOptions = {},
   github = fakeGithub(),
   record = undefined,
+  animationLimitBytes = undefined,
 } = {}) {
   const clock = fakeSleep();
   const { fetch, calls } = fakeFetch(fetchOptions);
@@ -502,6 +505,7 @@ async function announceWith({
   const recorded = [];
   const code = await run(args, {
     root,
+    animationLimitBytes,
     env: {
       VERSION: PRERELEASE,
       GH_REPO: REPO,
@@ -734,6 +738,42 @@ describe("release-announce › notes", () => {
       video: null,
       ...NO_EXTRAS,
     });
+  });
+
+  it.each([
+    ["angle brackets", `![demo](<${GIF_C}>)`],
+    ["a title", `![demo](${GIF_C} "Demo")`],
+    ["angle brackets and a title", `![demo](<${GIF_C}> 'Demo')`],
+  ])(
+    "takes the GIF of an image line written with %s, as the notes check reads it",
+    (_case, image) => {
+      const text = notesText().replace(
+        `- ✨ ${NOTICE.en}`,
+        `- ✨ ${NOTICE.en}\n\n  ${image}\n\n  More about it.`,
+      );
+
+      expect(parseNotes(text, PRERELEASE_FILE)["en-us"].features[1]).toEqual({
+        text: `✨ ${NOTICE.en}`,
+        gif: GIF_C,
+        video: null,
+        ...NO_EXTRAS,
+        paragraphs: ["More about it."],
+      });
+      expect(mediaUrls(text)).toContain(GIF_C);
+    },
+  );
+
+  it("takes the whole GIF of an image line with balanced parentheses, as the notes check reads it", () => {
+    const gif = "https://example.com/demo(v2).gif";
+    const text = notesText().replace(
+      `- ✨ ${NOTICE.en}`,
+      `- ✨ ${NOTICE.en}\n\n  ![demo](${gif})`,
+    );
+
+    expect(parseNotes(text, PRERELEASE_FILE)["en-us"].features[1].gif).toBe(
+      gif,
+    );
+    expect(mediaUrls(text)).toContain(gif);
   });
 
   it("takes no GIF from an image line indented by a single space", () => {
@@ -3513,9 +3553,14 @@ describe("release-announce › Telegram answers", () => {
     ]);
   });
 
-  it("fails naming the animation over the 50 MB Telegram takes, before any post", async () => {
-    const limit = 50 * 1024 * 1024;
+  it("takes 50 MB as the animation limit, as the Bot API sets for a bot", () => {
+    expect(ANIMATION_LIMIT_BYTES).toBe(50 * 1024 * 1024);
+  });
+
+  it("fails naming the animation over the limit Telegram takes, before any post", async () => {
+    const limit = 64;
     const { code, err, calls } = await announceWith({
+      animationLimitBytes: limit,
       fetch: {
         gifBody: (url) =>
           url === GIF_B ? new Uint8Array(limit + 1) : `bytes of ${url}`,
@@ -3534,9 +3579,10 @@ describe("release-announce › Telegram answers", () => {
     ]);
   });
 
-  it("uploads an animation of exactly 50 MB", async () => {
-    const limit = 50 * 1024 * 1024;
+  it("uploads an animation of exactly the limit", async () => {
+    const limit = 64;
     const { code, calls } = await announceWith({
+      animationLimitBytes: limit,
       fetch: {
         gifBody: (url) =>
           url === GIF_B ? new Uint8Array(limit) : `bytes of ${url}`,
