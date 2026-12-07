@@ -27,6 +27,7 @@ pub mod setup_ask;
 pub mod setup_files;
 pub mod setup_options;
 pub mod setup_run;
+pub mod setup_section;
 pub mod setup_telegram;
 pub mod shell_rc;
 pub mod signals;

@@ -11,11 +11,7 @@ use std::time::Duration;
 use serde_json::{Map, Number, Value, json};
 
 use crate::browser::{Platform, playwright_chromium, read_dir_names};
-use crate::changes::{
-    ChangeContext, DELAY_ICON, INBOX_ICON, LANGUAGE_ICON, LINK_PREVIEWS_ICON, PLUGIN_ICON,
-    QUIET_HOURS_ICON, REMINDER_ICON, STATUSLINE_ICON, TRANSCRIPTION_ICON, UPDATES_ICON,
-    VISUALS_ICON, describe_changes, quiet_hours_text,
-};
+use crate::changes::{ChangeContext, describe_changes, quiet_hours_text};
 use crate::config::{
     DEFAULT_DELAY_MINUTES, DEFAULT_REMINDER_MINUTES, DelayKind, Switch, UPDATE_MODE_KEY,
     UpdateMode, Visuals, has_per_kind_delays, kind_minutes, read_auto_update, read_config,
@@ -34,7 +30,6 @@ use crate::js::{join_path, js_length, js_string, js_trim, js_truthy, stringify_p
 use crate::locale::Locale;
 use crate::messages::{Messages, messages_for};
 use crate::notices::{NOTICES_FILE, drop_queued, forget_told, notice_file, queued_notice_of};
-use crate::package::SKILL_PREFIX;
 use crate::paths::PREVIOUS_STATUSLINE_FILE;
 use crate::prompt::ask_hidden;
 use crate::prompt::{
@@ -61,6 +56,7 @@ use crate::setup_files::{
     statusline_custom_left, switch_name, update_config, update_mode_name,
 };
 use crate::setup_options::{pending_terminal, settable_steps};
+use crate::setup_section::{SETUP_SECTIONS, Section, parse_setup_sections};
 use crate::setup_telegram::{
     self, PairingChoice, Prompts, TelegramSetup, Tracks, ensure_pairing, ensure_token,
     groups_warning, load_saved_bot, random_bytes,
@@ -80,10 +76,6 @@ const FAILURE: u8 = 1;
 const INTERRUPTED: u8 = 130;
 const SETTLE: Duration = Duration::from_millis(50);
 const HEALTH_COMMAND: &str = concat!(crate::setup_command!(), " health");
-const HEALTH_ICON: &str = "🩺";
-const TOKEN_ICON: &str = "🔑";
-const PAIRING_ICON: &str = "🔗";
-const PATH_ICON: &str = "💻";
 const DELAYS_KEY: &str = "delays";
 pub const SET_FLAG: &str = "--set";
 pub const PENDING_FLAG: &str = "--pending";
@@ -96,139 +88,6 @@ const STATUSLINE_CHOICES: [(&str, StatuslineChoice); 5] = [
 ];
 const UNDO_INDEX: usize = 0;
 const KEEP_INDEX: usize = 1;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Section {
-    Language,
-    UpdateMode,
-    AutoUpdate,
-    NewOptions,
-    NewVersionNotice,
-    Plugin,
-    Token,
-    Pairing,
-    Delay,
-    Reminder,
-    QuietHours,
-    LinkPreviews,
-    Transcription,
-    Inbox,
-    Visuals,
-    Statusline,
-    Path,
-    Health,
-}
-
-pub const SETUP_SECTIONS: [Section; 17] = [
-    Section::Language,
-    Section::UpdateMode,
-    Section::AutoUpdate,
-    Section::NewOptions,
-    Section::NewVersionNotice,
-    Section::Plugin,
-    Section::Token,
-    Section::Pairing,
-    Section::Delay,
-    Section::Reminder,
-    Section::QuietHours,
-    Section::LinkPreviews,
-    Section::Transcription,
-    Section::Inbox,
-    Section::Visuals,
-    Section::Statusline,
-    Section::Path,
-];
-
-impl Section {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Language => "language",
-            Self::UpdateMode => "update-mode",
-            Self::AutoUpdate => "auto-update",
-            Self::NewOptions => "new-options",
-            Self::NewVersionNotice => "new-version-notice",
-            Self::Plugin => "plugin",
-            Self::Token => "token",
-            Self::Pairing => "pairing",
-            Self::Delay => "delay",
-            Self::Reminder => "reminder",
-            Self::QuietHours => "quiet-hours",
-            Self::LinkPreviews => "link-previews",
-            Self::Transcription => "transcription",
-            Self::Inbox => "inbox",
-            Self::Visuals => "visuals",
-            Self::Statusline => "statusline",
-            Self::Path => "path",
-            Self::Health => "health",
-        }
-    }
-
-    #[must_use]
-    pub fn skill(self) -> String {
-        match self {
-            Self::Reminder => format!("{}{} {}", SKILL_PREFIX, Self::Delay.as_str(), self.as_str()),
-            _ => format!("{SKILL_PREFIX}{}", self.as_str()),
-        }
-    }
-
-    #[must_use]
-    pub fn heading(self, messages: &Messages) -> (&'static str, &'static str) {
-        let titles = &messages.step_titles;
-
-        match self {
-            Self::Language => (LANGUAGE_ICON, titles.language),
-            Self::UpdateMode => (UPDATES_ICON, titles.update_mode),
-            Self::AutoUpdate => (UPDATES_ICON, titles.auto_update),
-            Self::NewOptions => (UPDATES_ICON, titles.new_options),
-            Self::NewVersionNotice => (UPDATES_ICON, titles.new_version_notice),
-            Self::Plugin => (PLUGIN_ICON, titles.plugin),
-            Self::Token => (TOKEN_ICON, titles.token),
-            Self::Pairing => (PAIRING_ICON, titles.pairing),
-            Self::Delay => (DELAY_ICON, titles.delay),
-            Self::Reminder => (REMINDER_ICON, titles.reminder),
-            Self::QuietHours => (QUIET_HOURS_ICON, titles.quiet_hours),
-            Self::LinkPreviews => (LINK_PREVIEWS_ICON, titles.link_previews),
-            Self::Transcription => (TRANSCRIPTION_ICON, titles.transcription),
-            Self::Inbox => (INBOX_ICON, titles.inbox),
-            Self::Visuals => (VISUALS_ICON, titles.visuals),
-            Self::Statusline => (STATUSLINE_ICON, titles.statusline),
-            Self::Path => (PATH_ICON, titles.path),
-            Self::Health => (HEALTH_ICON, titles.health),
-        }
-    }
-}
-
-pub fn parse_setup_sections(args: &[String], messages: &Messages) -> Result<Vec<Section>, String> {
-    let requested: Vec<String> = args
-        .iter()
-        .map(|arg| js_trim(arg).to_lowercase())
-        .filter(|arg| !arg.is_empty())
-        .collect();
-
-    if requested.is_empty() {
-        return Ok(SETUP_SECTIONS.to_vec());
-    }
-
-    let names = || SETUP_SECTIONS.iter().map(|section| section.as_str());
-    let unknown: Vec<&str> = requested
-        .iter()
-        .map(String::as_str)
-        .filter(|arg| !names().any(|name| name == *arg))
-        .collect();
-
-    if !unknown.is_empty() {
-        return Err((messages.unknown_steps)(
-            &unknown.join(", "),
-            &names().collect::<Vec<_>>().join(", "),
-        ));
-    }
-
-    Ok(SETUP_SECTIONS
-        .into_iter()
-        .filter(|section| requested.iter().any(|arg| arg == section.as_str()))
-        .collect())
-}
 
 #[derive(Debug)]
 enum Stop {
@@ -3397,32 +3256,6 @@ mod tests {
     }
 
     #[test]
-    fn runs_the_reminder_step_after_the_delay_and_names_it() {
-        let names: Vec<&str> = SETUP_SECTIONS
-            .iter()
-            .map(|section| section.as_str())
-            .collect();
-        let delay = names.iter().position(|name| *name == "delay").unwrap();
-
-        assert_eq!(names[delay + 1], "reminder");
-        assert_eq!(
-            parse_setup_sections(
-                &["reminder".to_owned(), "DELAY".to_owned()],
-                messages_for(Locale::EnUs)
-            ),
-            Ok(vec![Section::Delay, Section::Reminder])
-        );
-        assert_eq!(
-            Section::Reminder.heading(messages_for(Locale::EnUs)).1,
-            "Reminder"
-        );
-        assert_eq!(
-            Section::Reminder.heading(messages_for(Locale::PtBr)).1,
-            "Lembrete"
-        );
-    }
-
-    #[test]
     fn reports_the_saved_reminder_or_the_default_in_the_state() {
         let folder = tempfile::tempdir().unwrap();
         let var = |_: &str| None::<OsString>;
@@ -3485,12 +3318,5 @@ mod tests {
 
         assert!(tracked.write(b"x").is_err());
         assert!(tracked.failed);
-    }
-
-    #[test]
-    fn keeps_the_final_check_a_step_that_cannot_be_asked_for() {
-        assert_eq!(Section::Health.as_str(), "health");
-        assert!(!SETUP_SECTIONS.contains(&Section::Health));
-        assert!(parse_setup_sections(&["health".to_owned()], messages_for(Locale::EnUs)).is_err());
     }
 }

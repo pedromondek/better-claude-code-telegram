@@ -9,7 +9,8 @@ use crate::messages::Messages;
 use crate::notices::telegram_card;
 use crate::package::{BCCT_SETUP_COMMAND, SETUP_COMMAND};
 use crate::setup_files::INBOX_KEY;
-use crate::setup_run::{SET_FLAG, Section};
+use crate::setup_run::SET_FLAG;
+use crate::setup_section::Section;
 use crate::stop_failure::{NEXT_EMOJI, REASON_EMOJI, field};
 use crate::update::joined;
 
@@ -246,7 +247,7 @@ mod tests {
     use super::*;
     use crate::locale::Locale;
     use crate::messages::{EN_US, PT_BR, messages_for};
-    use crate::setup_run::SETUP_SECTIONS;
+    use crate::setup_section::SETUP_SECTIONS;
     use serde_json::json;
 
     fn config(value: Value) -> Map<String, Value> {
