@@ -147,8 +147,8 @@ pub fn pending_notice(
     let pending = pending?;
 
     Some(Notice {
-        message: pending.terminal(messages),
-        context: pending.context(messages),
+        message: pending.terminal(binary, messages),
+        context: pending.context(binary, messages),
     })
 }
 
@@ -224,6 +224,28 @@ mod tests {
     use super::*;
     use crate::launcher_update::Reason;
     use crate::messages::{EN_US, PT_BR};
+
+    const PLUGIN_LAUNCHER: &str = include_str!("../../../../plugins/telegram-hooks/scripts/bcct");
+
+    #[test]
+    fn writes_the_updating_message_like_the_plugin_launcher_for_an_old_binary() {
+        let running = LauncherUpdate::Running("$plugin".to_owned());
+        let template = render(&[Notice {
+            message: "%s".to_owned(),
+            context: "%s".to_owned(),
+        }])
+        .unwrap();
+
+        for messages in [&EN_US, &PT_BR] {
+            let notice = version_notice("$plugin", "$active", &running, messages).unwrap();
+
+            assert!(PLUGIN_LAUNCHER.contains(&format!("message=\"{}\"\n", notice.message)));
+            assert!(PLUGIN_LAUNCHER.contains(&format!("context=\"{}\"\n", notice.context)));
+        }
+        assert!(PLUGIN_LAUNCHER.contains(&format!(
+            "printf '{template}\\n' \"$message\" \"$context\"\n"
+        )));
+    }
 
     #[test]
     fn says_the_binary_is_being_updated_to_the_plugin_version_in_the_background() {

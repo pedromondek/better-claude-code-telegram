@@ -8,7 +8,7 @@ use super::{
     HealthGroupTitles, HealthLabels, HookReasons, LauncherReasons, Messages, NoticeTexts,
     PairingChoices, PythonEnvFailed, QuietPresets, SettingHints, SettingsKeys,
     StatuslineChoiceHints, StatuslineChoices, StatuslineDetail, StatuslineOursChoices,
-    StatuslineOursHints, StepLabels, StepTitles, StopFailureTexts, SwitchTexts,
+    StatuslineOursHints, StepLabels, StepSummaries, StepTitles, StopFailureTexts, SwitchTexts,
     TranscriptionModels, UpdateTexts, format_delay,
 };
 
@@ -72,6 +72,20 @@ pub(super) const MESSAGES: Messages = Messages {
         statusline: "Status line",
         path: "bcct command in the terminal",
         health: "Final check",
+    },
+    step_summaries: StepSummaries {
+        language: "the language of the messages and of the setup",
+        update_mode: "which versions the updates bring, only the stable ones or every one",
+        auto_update: "whether Claude Code updates bcct on its own when it starts",
+        new_options: "whether bcct tells you about the setup options without an answer, like this notice",
+        new_version_notice: "a message on Telegram when a new version comes out",
+        delay: "how long without an answer in the terminal before it goes to Telegram",
+        reminder: "how long a multi-select question waits on Telegram before the reminder to conclude it",
+        quiet_hours: "the hours when nothing goes to Telegram",
+        link_previews: "whether the links in the messages of the bot show a preview under them",
+        transcription: "the local transcription of the voice messages",
+        inbox: "how many days the files received on Telegram are kept",
+        visuals: "screenshots and videos of the real app that Claude sends to illustrate",
     },
     health_has_failures: |command| {
         format!("Some checks failed. Fix what is marked with ✘ and run '{command}' again.")
@@ -290,15 +304,44 @@ pub(super) const MESSAGES: Messages = Messages {
             interrupted: "it stopped before finishing",
             unknown: |code| format!("an unknown error ({code})"),
         },
-        pending_terminal: |titles, setup, skills| {
+        pending_terminal: |binary, count, options, setup, stop| {
+            let heading = if count == 1 {
+                "1 setup option without an answer, on its default for now".to_owned()
+            } else {
+                format!("{count} setup options without an answer, on their defaults for now")
+            };
+
             format!(
-                "bcct: setup options without an answer, on their defaults for now: {titles}. Set them with '{setup}' in the terminal, or {skills} here."
+                "bcct {binary}: {heading}:\n{options}\nIn the terminal: '{setup}'.\nTo stop these notices: '{stop}'."
             )
         },
-        pending_context: |steps, setup, skills, stop| {
+        pending_context: |binary, count, options, setup, stop| {
+            let (heading, offer) = if count == 1 {
+                (
+                    "1 setup option has no answer in the config yet and uses its default"
+                        .to_owned(),
+                    format!(
+                        "Tell the user and offer to set it now with the /bcct: command above, or with '{setup}' in the terminal, which asks only that one."
+                    ),
+                )
+            } else {
+                (
+                    format!(
+                        "{count} setup options have no answer in the config yet and use their defaults"
+                    ),
+                    format!(
+                        "Tell the user and offer to set them now with the /bcct: commands above, or with '{setup}' in the terminal, which asks only those."
+                    ),
+                )
+            };
+
             format!(
-                "better-claude-code-telegram: the setup options {steps} have no answer in the config yet and use their defaults. Tell the user and offer to set them now with {skills} (or '{setup}' in the terminal, which asks only those). To stop these notices: '{stop}'."
+                "better-claude-code-telegram {binary}: {heading}:\n{options}\n{offer}\nTo stop these notices: '{stop}'."
             )
+        },
+        pending_option: |title, summary, skill| match summary {
+            Some(summary) => format!("• {title}: {summary} · {skill}"),
+            None => format!("• {title} · {skill}"),
         },
         pending_title: "Setup options without an answer",
         pending_options_label: "Options",

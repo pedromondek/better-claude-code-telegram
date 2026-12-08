@@ -211,13 +211,21 @@ fn tells_the_options_without_an_answer_once_per_binary_version_also_on_telegram(
 
     assert_eq!(
         output["systemMessage"],
-        "bcct: opções do setup sem resposta, no padrão por enquanto: Atualizações, Atualização automática e Aviso de opções novas. Escolha com 'bcct setup update-mode auto-update new-options' no terminal, ou /bcct:update-mode, /bcct:auto-update e /bcct:new-options aqui."
+        "bcct 0.2.0: 3 opções do setup sem resposta, no padrão por enquanto:\n\
+         • Atualizações: quais versões as atualizações trazem, só as estáveis ou todas · /bcct:update-mode\n\
+         • Atualização automática: se o Claude Code atualiza o bcct sozinho ao abrir · /bcct:auto-update\n\
+         • Aviso de opções novas: se o bcct avisa das opções do setup sem resposta, como este aviso · /bcct:new-options\n\
+         No terminal: 'bcct setup update-mode auto-update new-options'.\n\
+         Para parar estes avisos: 'bcct setup --set new-options off'."
     );
-    assert!(
-        output["hookSpecificOutput"]["additionalContext"]
-            .as_str()
-            .unwrap()
-            .starts_with("better-claude-code-telegram: as opções do setup update-mode, auto-update e new-options ainda não têm resposta")
+    assert_eq!(
+        output["hookSpecificOutput"]["additionalContext"],
+        "better-claude-code-telegram 0.2.0: 3 opções do setup ainda não têm resposta na config e usam o padrão:\n\
+         • Atualizações: quais versões as atualizações trazem, só as estáveis ou todas · /bcct:update-mode\n\
+         • Atualização automática: se o Claude Code atualiza o bcct sozinho ao abrir · /bcct:auto-update\n\
+         • Aviso de opções novas: se o bcct avisa das opções do setup sem resposta, como este aviso · /bcct:new-options\n\
+         Avise o usuário e ofereça escolher agora com os comandos /bcct: acima, ou com 'bcct setup update-mode auto-update new-options' no terminal, que pergunta só essas.\n\
+         Para parar estes avisos: 'bcct setup --set new-options off'."
     );
 
     let notice =
@@ -257,7 +265,7 @@ fn queues_the_options_notice_again_when_the_pings_folder_was_blocked() {
         blocked["systemMessage"]
             .as_str()
             .unwrap()
-            .starts_with("bcct: setup options without an answer"),
+            .starts_with("bcct 0.2.0: 11 setup options without an answer"),
         "{blocked}"
     );
     assert!(!app.join("notices.json").exists());
@@ -269,7 +277,7 @@ fn queues_the_options_notice_again_when_the_pings_folder_was_blocked() {
     assert!(
         repaired
             .output
-            .contains("\"systemMessage\":\"bcct: setup options without an answer"),
+            .contains("\"systemMessage\":\"bcct 0.2.0: 11 setup options without an answer"),
         "{}",
         repaired.output
     );
@@ -314,7 +322,7 @@ fn tells_no_option_with_the_notice_off_and_keeps_it_for_when_it_is_turned_on() {
     assert!(
         shown(root, &[], "0.2.0")
             .output
-            .contains("\"systemMessage\":\"bcct: setup options without an answer")
+            .contains("\"systemMessage\":\"bcct 0.2.0: 11 setup options without an answer")
     );
 }
 
@@ -331,7 +339,7 @@ fn joins_the_version_and_the_options_notices_in_one_output() {
 
     assert!(
         message.starts_with(
-            "bcct: the plugin is on 0.3.0 and the binary on 0.2.0. Run 'bcct update'.\nbcct: setup options without an answer, on their defaults for now: Language / Idioma, "
+            "bcct: the plugin is on 0.3.0 and the binary on 0.2.0. Run 'bcct update'.\nbcct 0.2.0: 11 setup options without an answer, on their defaults for now:\n• Language / Idioma: "
         ),
         "{message}"
     );

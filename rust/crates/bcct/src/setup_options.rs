@@ -9,7 +9,8 @@ use crate::messages::Messages;
 use crate::notices::telegram_card;
 use crate::package::{BCCT_SETUP_COMMAND, SETUP_COMMAND};
 use crate::setup_files::INBOX_KEY;
-use crate::setup_run::{SET_FLAG, Section};
+use crate::setup_run::SET_FLAG;
+use crate::setup_section::Section;
 use crate::stop_failure::{NEXT_EMOJI, REASON_EMOJI, field};
 use crate::update::joined;
 
@@ -171,12 +172,28 @@ impl Pending {
         joined(&skills, messages.update.and)
     }
 
+    fn options(&self, messages: &Messages) -> String {
+        self.sections
+            .iter()
+            .map(|section| {
+                (messages.notices.pending_option)(
+                    section.heading(messages).1,
+                    section.summary(messages),
+                    &section.skill(),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     #[must_use]
-    pub fn terminal(&self, messages: &Messages) -> String {
+    pub fn terminal(&self, binary: &str, messages: &Messages) -> String {
         (messages.notices.pending_terminal)(
-            &self.titles(messages),
+            binary,
+            self.sections.len(),
+            &self.options(messages),
             &self.setup_command(),
-            &self.skills(messages, str::to_owned),
+            &stop_command(),
         )
     }
 
@@ -189,11 +206,12 @@ impl Pending {
     }
 
     #[must_use]
-    pub fn context(&self, messages: &Messages) -> String {
+    pub fn context(&self, binary: &str, messages: &Messages) -> String {
         (messages.notices.pending_context)(
-            &joined(&self.steps(), messages.update.and),
+            binary,
+            self.sections.len(),
+            &self.options(messages),
             &self.setup_command(),
-            &self.skills(messages, str::to_owned),
             &stop_command(),
         )
     }
@@ -237,8 +255,12 @@ fn stop_command() -> String {
 }
 
 #[must_use]
-pub fn pending_terminal(config: &Map<String, Value>, messages: &Messages) -> Option<String> {
-    Pending::of(config).map(|pending| pending.terminal(messages))
+pub fn pending_terminal(
+    config: &Map<String, Value>,
+    binary: &str,
+    messages: &Messages,
+) -> Option<String> {
+    Pending::of(config).map(|pending| pending.terminal(binary, messages))
 }
 
 #[cfg(test)]
@@ -246,7 +268,7 @@ mod tests {
     use super::*;
     use crate::locale::Locale;
     use crate::messages::{EN_US, PT_BR, messages_for};
-    use crate::setup_run::SETUP_SECTIONS;
+    use crate::setup_section::SETUP_SECTIONS;
     use serde_json::json;
 
     fn config(value: Value) -> Map<String, Value> {
@@ -420,7 +442,7 @@ mod tests {
         let mut off = config(json!({"newOptions": false}));
 
         assert_eq!(Pending::of(&off), None);
-        assert_eq!(pending_terminal(&off, &EN_US), None);
+        assert_eq!(pending_terminal(&off, "0.2.0", &EN_US), None);
 
         off.insert("newOptions".to_owned(), json!(true));
 
@@ -433,20 +455,134 @@ mod tests {
         let pending = Pending::from_sections(vec![Section::NewVersionNotice, Section::Reminder]);
 
         assert_eq!(
-            pending.terminal(&EN_US),
-            "bcct: setup options without an answer, on their defaults for now: New version notice and Reminder. Set them with 'bcct setup new-version-notice reminder' in the terminal, or /bcct:new-version-notice and /bcct:delay reminder here."
+            pending.terminal("0.2.0", &EN_US),
+            "bcct 0.2.0: 2 setup options without an answer, on their defaults for now:\n\
+             • New version notice: a message on Telegram when a new version comes out · /bcct:new-version-notice\n\
+             • Reminder: how long a multi-select question waits on Telegram before the reminder to conclude it · /bcct:delay reminder\n\
+             In the terminal: 'bcct setup new-version-notice reminder'.\n\
+             To stop these notices: 'bcct setup --set new-options off'."
         );
         assert_eq!(
-            pending.terminal(&PT_BR),
-            "bcct: opções do setup sem resposta, no padrão por enquanto: Aviso de versão nova e Lembrete. Escolha com 'bcct setup new-version-notice reminder' no terminal, ou /bcct:new-version-notice e /bcct:delay reminder aqui."
+            pending.terminal("0.2.0", &PT_BR),
+            "bcct 0.2.0: 2 opções do setup sem resposta, no padrão por enquanto:\n\
+             • Aviso de versão nova: uma mensagem no Telegram quando sai uma versão nova · /bcct:new-version-notice\n\
+             • Lembrete: quanto tempo uma pergunta de várias escolhas espera no Telegram até o lembrete para concluir · /bcct:delay reminder\n\
+             No terminal: 'bcct setup new-version-notice reminder'.\n\
+             Para parar estes avisos: 'bcct setup --set new-options off'."
         );
         assert_eq!(
-            pending.context(&EN_US),
-            "better-claude-code-telegram: the setup options new-version-notice and reminder have no answer in the config yet and use their defaults. Tell the user and offer to set them now with /bcct:new-version-notice and /bcct:delay reminder (or 'bcct setup new-version-notice reminder' in the terminal, which asks only those). To stop these notices: 'bcct setup --set new-options off'."
+            pending.context("0.2.0", &EN_US),
+            "better-claude-code-telegram 0.2.0: 2 setup options have no answer in the config yet and use their defaults:\n\
+             • New version notice: a message on Telegram when a new version comes out · /bcct:new-version-notice\n\
+             • Reminder: how long a multi-select question waits on Telegram before the reminder to conclude it · /bcct:delay reminder\n\
+             Tell the user and offer to set them now with the /bcct: commands above, or with 'bcct setup new-version-notice reminder' in the terminal, which asks only those.\n\
+             To stop these notices: 'bcct setup --set new-options off'."
         );
         assert_eq!(
-            pending.context(&PT_BR),
-            "better-claude-code-telegram: as opções do setup new-version-notice e reminder ainda não têm resposta na config e usam o padrão. Avise o usuário e ofereça escolher agora com /bcct:new-version-notice e /bcct:delay reminder (ou 'bcct setup new-version-notice reminder' no terminal, que pergunta só essas). Para parar estes avisos: 'bcct setup --set new-options off'."
+            pending.context("0.2.0", &PT_BR),
+            "better-claude-code-telegram 0.2.0: 2 opções do setup ainda não têm resposta na config e usam o padrão:\n\
+             • Aviso de versão nova: uma mensagem no Telegram quando sai uma versão nova · /bcct:new-version-notice\n\
+             • Lembrete: quanto tempo uma pergunta de várias escolhas espera no Telegram até o lembrete para concluir · /bcct:delay reminder\n\
+             Avise o usuário e ofereça escolher agora com os comandos /bcct: acima, ou com 'bcct setup new-version-notice reminder' no terminal, que pergunta só essas.\n\
+             Para parar estes avisos: 'bcct setup --set new-options off'."
+        );
+    }
+
+    #[test]
+    fn tells_a_single_pending_option_in_the_singular_in_both_languages() {
+        let pending = Pending::from_sections(vec![Section::QuietHours]);
+
+        assert_eq!(
+            pending.terminal("0.2.0", &EN_US),
+            "bcct 0.2.0: 1 setup option without an answer, on its default for now:\n\
+             • Quiet hours: the hours when nothing goes to Telegram · /bcct:quiet-hours\n\
+             In the terminal: 'bcct setup quiet-hours'.\n\
+             To stop these notices: 'bcct setup --set new-options off'."
+        );
+        assert_eq!(
+            pending.terminal("0.2.0", &PT_BR),
+            "bcct 0.2.0: 1 opção do setup sem resposta, no padrão por enquanto:\n\
+             • Silêncio: as horas em que nada chega ao Telegram · /bcct:quiet-hours\n\
+             No terminal: 'bcct setup quiet-hours'.\n\
+             Para parar estes avisos: 'bcct setup --set new-options off'."
+        );
+        assert_eq!(
+            pending.context("0.2.0", &EN_US),
+            "better-claude-code-telegram 0.2.0: 1 setup option has no answer in the config yet and uses its default:\n\
+             • Quiet hours: the hours when nothing goes to Telegram · /bcct:quiet-hours\n\
+             Tell the user and offer to set it now with the /bcct: command above, or with 'bcct setup quiet-hours' in the terminal, which asks only that one.\n\
+             To stop these notices: 'bcct setup --set new-options off'."
+        );
+        assert_eq!(
+            pending.context("0.2.0", &PT_BR),
+            "better-claude-code-telegram 0.2.0: 1 opção do setup ainda não tem resposta na config e usa o padrão:\n\
+             • Silêncio: as horas em que nada chega ao Telegram · /bcct:quiet-hours\n\
+             Avise o usuário e ofereça escolher agora com o comando /bcct: acima, ou com 'bcct setup quiet-hours' no terminal, que pergunta só essa.\n\
+             Para parar estes avisos: 'bcct setup --set new-options off'."
+        );
+    }
+
+    #[test]
+    fn gives_each_option_that_can_be_pending_what_it_does_in_both_languages() {
+        let pending = Pending::of(&Map::new()).unwrap();
+        let bullets = |messages: &Messages| -> Vec<String> {
+            pending
+                .terminal("0.2.0", messages)
+                .lines()
+                .filter(|line| line.starts_with('•'))
+                .map(str::to_owned)
+                .collect()
+        };
+
+        assert_eq!(
+            bullets(&EN_US),
+            [
+                "• Language / Idioma: the language of the messages and of the setup · /bcct:language",
+                "• Updates: which versions the updates bring, only the stable ones or every one · /bcct:update-mode",
+                "• Automatic update: whether Claude Code updates bcct on its own when it starts · /bcct:auto-update",
+                "• New options notice: whether bcct tells you about the setup options without an answer, like this notice · /bcct:new-options",
+                "• New version notice: a message on Telegram when a new version comes out · /bcct:new-version-notice",
+                "• Wait time: how long without an answer in the terminal before it goes to Telegram · /bcct:delay",
+                "• Reminder: how long a multi-select question waits on Telegram before the reminder to conclude it · /bcct:delay reminder",
+                "• Quiet hours: the hours when nothing goes to Telegram · /bcct:quiet-hours",
+                "• Link previews: whether the links in the messages of the bot show a preview under them · /bcct:link-previews",
+                "• Audio transcription: the local transcription of the voice messages · /bcct:transcription",
+                "• Received files: how many days the files received on Telegram are kept · /bcct:inbox",
+                "• Illustrations on Telegram: screenshots and videos of the real app that Claude sends to illustrate · /bcct:visuals",
+            ]
+        );
+        assert_eq!(
+            bullets(&PT_BR),
+            [
+                "• Language / Idioma: o idioma das mensagens e do setup · /bcct:language",
+                "• Atualizações: quais versões as atualizações trazem, só as estáveis ou todas · /bcct:update-mode",
+                "• Atualização automática: se o Claude Code atualiza o bcct sozinho ao abrir · /bcct:auto-update",
+                "• Aviso de opções novas: se o bcct avisa das opções do setup sem resposta, como este aviso · /bcct:new-options",
+                "• Aviso de versão nova: uma mensagem no Telegram quando sai uma versão nova · /bcct:new-version-notice",
+                "• Tempo de espera: quanto tempo sem resposta no terminal até ir para o Telegram · /bcct:delay",
+                "• Lembrete: quanto tempo uma pergunta de várias escolhas espera no Telegram até o lembrete para concluir · /bcct:delay reminder",
+                "• Silêncio: as horas em que nada chega ao Telegram · /bcct:quiet-hours",
+                "• Prévia de links: se os links nas mensagens do bot mostram a prévia embaixo deles · /bcct:link-previews",
+                "• Transcrição de áudio: a transcrição local das mensagens de voz · /bcct:transcription",
+                "• Arquivos recebidos: por quantos dias os arquivos recebidos no Telegram ficam guardados · /bcct:inbox",
+                "• Ilustrações no Telegram: prints e vídeos do app real que o Claude manda para ilustrar · /bcct:visuals",
+            ]
+        );
+    }
+
+    #[test]
+    fn names_a_step_without_a_summary_by_its_title_and_command_only() {
+        let pending = Pending::from_sections(vec![Section::Statusline]);
+
+        assert!(
+            pending
+                .terminal("0.2.0", &EN_US)
+                .contains("\n• Status line · /bcct:statusline\n")
+        );
+        assert!(
+            pending
+                .terminal("0.2.0", &PT_BR)
+                .contains("\n• Statusline · /bcct:statusline\n")
         );
     }
 

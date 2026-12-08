@@ -8,7 +8,7 @@ use super::{
     HealthGroupTitles, HealthLabels, HookReasons, LauncherReasons, Messages, NoticeTexts,
     PairingChoices, PythonEnvFailed, QuietPresets, SettingHints, SettingsKeys,
     StatuslineChoiceHints, StatuslineChoices, StatuslineDetail, StatuslineOursChoices,
-    StatuslineOursHints, StepLabels, StepTitles, StopFailureTexts, SwitchTexts,
+    StatuslineOursHints, StepLabels, StepSummaries, StepTitles, StopFailureTexts, SwitchTexts,
     TranscriptionModels, UpdateTexts, format_delay,
 };
 
@@ -56,6 +56,20 @@ pub(super) const MESSAGES: Messages = Messages {
         statusline: "Statusline",
         path: "Comando bcct no terminal",
         health: "Verificação final",
+    },
+    step_summaries: StepSummaries {
+        language: "o idioma das mensagens e do setup",
+        update_mode: "quais versões as atualizações trazem, só as estáveis ou todas",
+        auto_update: "se o Claude Code atualiza o bcct sozinho ao abrir",
+        new_options: "se o bcct avisa das opções do setup sem resposta, como este aviso",
+        new_version_notice: "uma mensagem no Telegram quando sai uma versão nova",
+        delay: "quanto tempo sem resposta no terminal até ir para o Telegram",
+        reminder: "quanto tempo uma pergunta de várias escolhas espera no Telegram até o lembrete para concluir",
+        quiet_hours: "as horas em que nada chega ao Telegram",
+        link_previews: "se os links nas mensagens do bot mostram a prévia embaixo deles",
+        transcription: "a transcrição local das mensagens de voz",
+        inbox: "por quantos dias os arquivos recebidos no Telegram ficam guardados",
+        visuals: "prints e vídeos do app real que o Claude manda para ilustrar",
     },
     health_has_failures: |command| {
         format!(
@@ -276,15 +290,43 @@ pub(super) const MESSAGES: Messages = Messages {
             interrupted: "parou antes de terminar",
             unknown: |code| format!("um erro desconhecido ({code})"),
         },
-        pending_terminal: |titles, setup, skills| {
+        pending_terminal: |binary, count, options, setup, stop| {
+            let heading = if count == 1 {
+                "1 opção do setup sem resposta".to_owned()
+            } else {
+                format!("{count} opções do setup sem resposta")
+            };
+
             format!(
-                "bcct: opções do setup sem resposta, no padrão por enquanto: {titles}. Escolha com '{setup}' no terminal, ou {skills} aqui."
+                "bcct {binary}: {heading}, no padrão por enquanto:\n{options}\nNo terminal: '{setup}'.\nPara parar estes avisos: '{stop}'."
             )
         },
-        pending_context: |steps, setup, skills, stop| {
+        pending_context: |binary, count, options, setup, stop| {
+            let (heading, offer) = if count == 1 {
+                (
+                    "1 opção do setup ainda não tem resposta na config e usa o padrão".to_owned(),
+                    format!(
+                        "Avise o usuário e ofereça escolher agora com o comando /bcct: acima, ou com '{setup}' no terminal, que pergunta só essa."
+                    ),
+                )
+            } else {
+                (
+                    format!(
+                        "{count} opções do setup ainda não têm resposta na config e usam o padrão"
+                    ),
+                    format!(
+                        "Avise o usuário e ofereça escolher agora com os comandos /bcct: acima, ou com '{setup}' no terminal, que pergunta só essas."
+                    ),
+                )
+            };
+
             format!(
-                "better-claude-code-telegram: as opções do setup {steps} ainda não têm resposta na config e usam o padrão. Avise o usuário e ofereça escolher agora com {skills} (ou '{setup}' no terminal, que pergunta só essas). Para parar estes avisos: '{stop}'."
+                "better-claude-code-telegram {binary}: {heading}:\n{options}\n{offer}\nPara parar estes avisos: '{stop}'."
             )
+        },
+        pending_option: |title, summary, skill| match summary {
+            Some(summary) => format!("• {title}: {summary} · {skill}"),
+            None => format!("• {title} · {skill}"),
         },
         pending_title: "Opções do setup sem resposta",
         pending_options_label: "Opções",
