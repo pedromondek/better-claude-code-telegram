@@ -42,6 +42,18 @@ Toda funcionalidade que as versões lançaram, como as notas a descrevem. O rele
 
 - ✨ **O seu idioma.** Mensagens em **inglês ou português do Brasil**, escolhido no setup.
 
+- ✨ **Tabelas nativas.** A tabela de uma resposta ou edição do Claude chega como **tabela nativa do Telegram**: cabeçalho, bordas e listras, números alinhados à direita. Uma tabela longa é dividida e repete o cabeçalho.
+
+  Leia os resultados no celular, sem um monte de barras.
+
+  [▶ Demonstração](https://github.com/user-attachments/assets/0bac35c3-3192-4430-a177-702f0801e956)
+
+- ✨ **Citar um trecho.** Selecione parte de uma mensagem do bot antes de responder, e **só esse trecho** chega ao Claude como contexto.
+
+  Aponte o passo que você quer dizer, sem copiá-lo de volta.
+
+  [▶ Demonstração](https://github.com/user-attachments/assets/c2e2bb90-3988-4cb6-858b-0e34faa0c809)
+
 ## 🎙️ Transcrição de voz
 
 - ✨ **Fale em vez de digitar.** Mande um **áudio**; ele é transcrito **na sua máquina** e chega ao Claude como texto.
@@ -101,3 +113,13 @@ Toda funcionalidade que as versões lançaram, como as notas a descrevem. O rele
 - ✨ **Aviso de versão nova.** Uma vez por dia, fora da sessão, o bcct confere se há **versão nova no seu modo** e avisa no Telegram uma vez, com o resumo e o link da Release; o `bcct health` também mostra.
 
   [▶ Demonstração](https://github.com/user-attachments/assets/0d5ee841-51ce-4874-9f79-b181d9fd821e)
+
+- ✨ **Prévia de links.** Uma etapa nova do setup, **desligada por padrão**: os links das mensagens do bot e das respostas do Claude deixam de abrir uma prévia grande. Ligue com `/bcct:link-previews`.
+
+  O chat fica curto, e o link continua a um toque.
+
+- ✨ **Aviso de opções novas como anúncio.** Depois de uma atualização, o início da sessão mostra **uma linha por opção** sem resposta, com o que ela faz e o comando `/bcct:` dela, depois o comando do terminal e como desligar o aviso.
+
+  Escolha só o que é novo, direto pelo comando da linha.
+
+  [▶ Demonstração](https://github.com/user-attachments/assets/0239d33e-7b8f-47dc-8454-af1c32e4c844)

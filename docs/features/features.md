@@ -42,6 +42,18 @@ Every feature the releases shipped, as their notes describe it. The release writ
 
 - ✨ **Your language.** Messages in **English or Brazilian Portuguese**, chosen in the setup.
 
+- ✨ **Native tables.** A table in Claude's reply or edit arrives as a **native Telegram table**: a header, borders and stripes, numbers aligned to the right. A long table is split and repeats its header.
+
+  Read the results on your phone without a wall of pipes.
+
+  [▶ Demo](https://github.com/user-attachments/assets/0bac35c3-3192-4430-a177-702f0801e956)
+
+- ✨ **Quote a part.** Select part of a bot message before replying, and **only that part** reaches Claude as the context.
+
+  Point at the one step you mean, without copying it back.
+
+  [▶ Demo](https://github.com/user-attachments/assets/c2e2bb90-3988-4cb6-858b-0e34faa0c809)
+
 ## 🎙️ Voice transcription
 
 - ✨ **Talk instead of typing.** Send a **voice message**; it is transcribed **on your machine** and reaches Claude as text.
@@ -93,6 +105,16 @@ Every feature the releases shipped, as their notes describe it. The release writ
 - ✨ **New version notice.** Once a day, apart from the session, bcct checks for a **new version of your mode** and tells it on Telegram once, with its summary and the Release link; `bcct health` shows it too.
 
   [▶ Demo](https://github.com/user-attachments/assets/0d5ee841-51ce-4874-9f79-b181d9fd821e)
+
+- ✨ **Link previews.** A new setup step, **off by default**: links in the bot's messages and in Claude's replies no longer open a large preview. Turn it on with `/bcct:link-previews`.
+
+  The chat stays short, and a link is still one tap away.
+
+- ✨ **New options notice as an announcement.** After an update, the session start lists **one line per option** without an answer, with what it does and its `/bcct:` command, then the terminal command and how to stop the notice.
+
+  Set only what is new, straight from the command on its line.
+
+  [▶ Demo](https://github.com/user-attachments/assets/0239d33e-7b8f-47dc-8454-af1c32e4c844)
 
 ## 📊 Status line
 
