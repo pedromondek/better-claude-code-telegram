@@ -1,7 +1,7 @@
 {
   "name": "telegram-hooks",
   "description": "Brings every Claude Code instance on the machine to the Telegram bot of 'claude --telegram': AskUserQuestion answered from Telegram and waiting notices.",
-  "version": "0.1.2",
+  "version": "0.1.3-beta.1",
   "author": {
     "name": "pedromondek"
   },
