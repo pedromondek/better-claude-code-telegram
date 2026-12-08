@@ -28,7 +28,7 @@ What it adds to the official plugin:
 - A notice with Claude's last message when it waits on you, a notice when a turn stops on an error (usage limit, authentication, billing), and permission requests held back while you are active in the terminal.
 - Every Claude Code instance on the machine reaches Telegram through the one bot, labeled with the instance name.
 - Claude illustrates on Telegram, when you turn it on: screenshots and videos of the real app, and diagrams sent as images. It costs more tokens.
-- Nothing is cut: a long message goes on in follow-up messages, and tables, bold and code are formatted for Telegram, a table as aligned columns.
+- Nothing is cut: a long message goes on in follow-up messages, and tables, bold and code are formatted for Telegram: a table in Claude's reply arrives as a native Telegram table, and one in a notice as aligned columns.
 - Quiet hours, local voice transcription with `faster-whisper` and an optional status line indicator.
 - Messages to the user in English and Brazilian Portuguese, chosen in the setup.
 
@@ -122,7 +122,7 @@ Every recommendation is in [Setup › Security](docs/setup/setup.md#-security).
 1. **Keep `claude --telegram` in a session of its own, apart from your working sessions.** It becomes the secretary: it orchestrates, relays the other sessions and hands each request to the one that owns it, so your messages neither interrupt the work nor fill its context. If you already run several working sessions at once, this is highly recommended. If you have an orchestrator session, start that one with `claude --telegram`. See [One session for Telegram](docs/secretary/secretary.md).
 2. **Keep autocompact on in every session:** they run for a long time, and a full context stops a session from answering you.
 3. **Set a delay per kind:** short for questions and permission requests, longer for the waiting notice (`bcct setup delay`).
-4. **Reply to a bot message** to give Claude the context: the quoted text goes along.
+4. **Reply to a bot message** to give Claude the context: the quoted text goes along, or only the part you select before replying.
 5. **Turn the illustrations on only when you need them** (`/bcct:visuals`): screenshots and videos cost more tokens.
 
 </details>

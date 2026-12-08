@@ -12,9 +12,9 @@ use serde_json::{Map, Number, Value, json};
 
 use crate::browser::{Platform, playwright_chromium, read_dir_names};
 use crate::changes::{
-    ChangeContext, DELAY_ICON, INBOX_ICON, LANGUAGE_ICON, PLUGIN_ICON, QUIET_HOURS_ICON,
-    REMINDER_ICON, STATUSLINE_ICON, TRANSCRIPTION_ICON, UPDATES_ICON, VISUALS_ICON,
-    describe_changes, quiet_hours_text,
+    ChangeContext, DELAY_ICON, INBOX_ICON, LANGUAGE_ICON, LINK_PREVIEWS_ICON, PLUGIN_ICON,
+    QUIET_HOURS_ICON, REMINDER_ICON, STATUSLINE_ICON, TRANSCRIPTION_ICON, UPDATES_ICON,
+    VISUALS_ICON, describe_changes, quiet_hours_text,
 };
 use crate::config::{
     DEFAULT_DELAY_MINUTES, DEFAULT_REMINDER_MINUTES, DelayKind, Switch, UPDATE_MODE_KEY,
@@ -110,6 +110,7 @@ pub enum Section {
     Delay,
     Reminder,
     QuietHours,
+    LinkPreviews,
     Transcription,
     Inbox,
     Visuals,
@@ -118,7 +119,7 @@ pub enum Section {
     Health,
 }
 
-pub const SETUP_SECTIONS: [Section; 16] = [
+pub const SETUP_SECTIONS: [Section; 17] = [
     Section::Language,
     Section::UpdateMode,
     Section::AutoUpdate,
@@ -130,6 +131,7 @@ pub const SETUP_SECTIONS: [Section; 16] = [
     Section::Delay,
     Section::Reminder,
     Section::QuietHours,
+    Section::LinkPreviews,
     Section::Transcription,
     Section::Inbox,
     Section::Visuals,
@@ -152,6 +154,7 @@ impl Section {
             Self::Delay => "delay",
             Self::Reminder => "reminder",
             Self::QuietHours => "quiet-hours",
+            Self::LinkPreviews => "link-previews",
             Self::Transcription => "transcription",
             Self::Inbox => "inbox",
             Self::Visuals => "visuals",
@@ -185,6 +188,7 @@ impl Section {
             Self::Delay => (DELAY_ICON, titles.delay),
             Self::Reminder => (REMINDER_ICON, titles.reminder),
             Self::QuietHours => (QUIET_HOURS_ICON, titles.quiet_hours),
+            Self::LinkPreviews => (LINK_PREVIEWS_ICON, titles.link_previews),
             Self::Transcription => (TRANSCRIPTION_ICON, titles.transcription),
             Self::Inbox => (INBOX_ICON, titles.inbox),
             Self::Visuals => (VISUALS_ICON, titles.visuals),
@@ -1279,6 +1283,10 @@ impl<'a> Setup<'a> {
             self.ensure_quiet_hours(messages, ask)?;
         }
 
+        if self.begin(Section::LinkPreviews, &steps, messages) {
+            self.ensure_switch(Switch::LinkPreviews, messages, ask)?;
+        }
+
         let app_dir = self.paths.app_dir.clone();
 
         if self.begin(Section::Transcription, &steps, messages) {
@@ -2004,6 +2012,7 @@ pub fn current_state(paths: &SetupPaths, var: &dyn Fn(&str) -> Option<OsString>)
             .get("quietHours")
             .cloned()
             .unwrap_or(Value::Null),
+        "linkPreviews": read_switch(&config, Switch::LinkPreviews),
         "transcription": config
             .get("transcription")
             .and_then(|transcription| transcription.get("model"))
@@ -3087,7 +3096,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_the_update_mode_the_auto_update_and_the_notices_in_the_state() {
+    fn reports_the_switches_and_the_update_mode_in_the_state() {
         let folder = tempfile::tempdir().unwrap();
         let var = |_: &str| None::<OsString>;
         let paths = SetupPaths::resolve(&var, folder.path());
@@ -3097,11 +3106,12 @@ mod tests {
         assert_eq!(state["autoUpdate"], true);
         assert_eq!(state["newOptions"], true);
         assert_eq!(state["newVersionNotice"], true);
+        assert_eq!(state["linkPreviews"], false);
 
         std::fs::create_dir_all(&paths.app_dir).unwrap();
         std::fs::write(
             paths.app_dir.join(crate::paths::CONFIG_FILE),
-            r#"{"updateMode":"unstable","autoUpdate":false,"newOptions":false,"newVersionNotice":false}"#,
+            r#"{"updateMode":"unstable","autoUpdate":false,"newOptions":false,"newVersionNotice":false,"linkPreviews":true}"#,
         )
         .unwrap();
 
@@ -3111,6 +3121,7 @@ mod tests {
         assert_eq!(state["autoUpdate"], false);
         assert_eq!(state["newOptions"], false);
         assert_eq!(state["newVersionNotice"], false);
+        assert_eq!(state["linkPreviews"], true);
     }
 
     #[test]
@@ -3131,14 +3142,14 @@ mod tests {
 
             (code, String::from_utf8(out).unwrap())
         };
-        let answered = r#"{"language":"pt-br","updateMode":"stable","autoUpdate":true,"newOptions":true,"newVersionNotice":true,"delayMinutes":4,"delays":{"reminder":3},"quietHours":null,"transcription":null,"inboxRetentionDays":7,"visuals":"off"}"#;
+        let answered = r#"{"language":"pt-br","updateMode":"stable","autoUpdate":true,"newOptions":true,"newVersionNotice":true,"delayMinutes":4,"delays":{"reminder":3},"quietHours":null,"linkPreviews":false,"transcription":null,"inboxRetentionDays":7,"visuals":"off"}"#;
 
         assert_eq!(printed(answered), (OK, String::new()));
         assert_eq!(
             printed(r#"{"language":"en-us","newOptions":true,"delayMinutes":4}"#),
             (
                 OK,
-                "bcct: setup options without an answer, on their defaults for now: Updates, Automatic update, New version notice, Reminder, Quiet hours, Audio transcription, Received files and Illustrations on Telegram. Set them with 'bcct setup update-mode auto-update new-version-notice reminder quiet-hours transcription inbox visuals' in the terminal, or /bcct:update-mode, /bcct:auto-update, /bcct:new-version-notice, /bcct:delay reminder, /bcct:quiet-hours, /bcct:transcription, /bcct:inbox and /bcct:visuals here.\n"
+                "bcct: setup options without an answer, on their defaults for now: Updates, Automatic update, New version notice, Reminder, Quiet hours, Link previews, Audio transcription, Received files and Illustrations on Telegram. Set them with 'bcct setup update-mode auto-update new-version-notice reminder quiet-hours link-previews transcription inbox visuals' in the terminal, or /bcct:update-mode, /bcct:auto-update, /bcct:new-version-notice, /bcct:delay reminder, /bcct:quiet-hours, /bcct:link-previews, /bcct:transcription, /bcct:inbox and /bcct:visuals here.\n"
                     .to_owned()
             )
         );

@@ -3816,6 +3816,22 @@ mod tests {
         );
         assert_eq!(
             kept(
+                Kept::Switch(Switch::LinkPreviews, false),
+                serde_json::json!({"linkPreviews": false}),
+                &EN_US
+            ),
+            Some("Link previews kept:\n  • off".to_owned())
+        );
+        assert_eq!(
+            kept(
+                Kept::Switch(Switch::LinkPreviews, true),
+                serde_json::json!({"linkPreviews": true}),
+                &crate::messages::PT_BR
+            ),
+            Some("Prévia de links mantida:\n  • ligada".to_owned())
+        );
+        assert_eq!(
+            kept(
                 Kept::Switch(Switch::NewVersionNotice, false),
                 serde_json::json!({"newOptions": false}),
                 &EN_US

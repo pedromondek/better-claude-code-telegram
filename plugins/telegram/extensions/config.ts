@@ -7,6 +7,7 @@ import { DEFAULT_LOCALE, isLocale, type Locale } from "./i18n.ts";
 export const CONFIG_FILE = "better-cc-telegram.json";
 export const DEFAULT_DELAY_MINUTES = 4;
 export const DEFAULT_INBOX_RETENTION_DAYS = 7;
+export const LINK_PREVIEWS_KEY = "linkPreviews";
 
 export interface QuietHours {
   start: string;
@@ -122,6 +123,14 @@ export function readQuietHours(appDir: string): QuietHours | null {
     minutesOfDay(quiet.end) !== null
     ? { start: quiet.start, end: quiet.end }
     : null;
+}
+
+export function readLinkPreviews(appDir: string): boolean {
+  return readConfig(appDir)[LINK_PREVIEWS_KEY] === true;
+}
+
+export function linkPreviewOptions(appDir: string): { is_disabled: boolean } {
+  return { is_disabled: !readLinkPreviews(appDir) };
 }
 
 export function readInboxRetentionDays(appDir: string): number | null {

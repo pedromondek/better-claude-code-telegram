@@ -25,6 +25,7 @@ pub const PLUGIN_ICON: &str = "🧩";
 pub const DELAY_ICON: &str = "⏳";
 pub const REMINDER_ICON: &str = "🔔";
 pub const QUIET_HOURS_ICON: &str = "🌙";
+pub const LINK_PREVIEWS_ICON: &str = "📰";
 pub const TRANSCRIPTION_ICON: &str = "🎤";
 pub const INBOX_ICON: &str = "📥";
 pub const VISUALS_ICON: &str = "🖼";
@@ -58,7 +59,7 @@ enum ConfigKey {
     Switch(Switch),
 }
 
-const CONFIG_KEYS: [(&str, ConfigKey); 11] = [
+const CONFIG_KEYS: [(&str, ConfigKey); 12] = [
     ("language", ConfigKey::Language),
     (UPDATE_MODE_KEY, ConfigKey::UpdateMode),
     (
@@ -75,6 +76,10 @@ const CONFIG_KEYS: [(&str, ConfigKey); 11] = [
     ),
     ("delayMinutes", ConfigKey::Delay),
     ("quietHours", ConfigKey::QuietHours),
+    (
+        Switch::LinkPreviews.key(),
+        ConfigKey::Switch(Switch::LinkPreviews),
+    ),
     ("transcription", ConfigKey::Transcription),
     ("inboxRetentionDays", ConfigKey::Inbox),
     (VISUALS_KEY, ConfigKey::Visuals),
@@ -135,9 +140,11 @@ fn config_setting_text(key: ConfigKey, value: Option<&Value>, messages: &Message
             Some(mode) => update_mode_name(messages, mode).to_owned(),
             None => js_template(value),
         },
-        ConfigKey::Switch(switch) => {
-            switch_name(switch.texts(messages), value != &Value::Bool(false)).to_owned()
-        }
+        ConfigKey::Switch(switch) => switch_name(
+            switch.texts(messages),
+            value.as_bool().unwrap_or(switch.default_on()),
+        )
+        .to_owned(),
     }
 }
 
@@ -353,7 +360,14 @@ fn step_title(key: ConfigKey, messages: &Messages) -> (&'static str, &'static st
         ConfigKey::Visuals => (VISUALS_ICON, titles.visuals),
         ConfigKey::VisualReview => (VISUALS_ICON, messages.visual_review_question),
         ConfigKey::UpdateMode => (UPDATES_ICON, titles.update_mode),
-        ConfigKey::Switch(switch) => (UPDATES_ICON, switch.title(messages)),
+        ConfigKey::Switch(switch) => (switch_icon(switch), switch.title(messages)),
+    }
+}
+
+const fn switch_icon(switch: Switch) -> &'static str {
+    match switch {
+        Switch::LinkPreviews => LINK_PREVIEWS_ICON,
+        Switch::AutoUpdate | Switch::NewOptions | Switch::NewVersionNotice => UPDATES_ICON,
     }
 }
 
@@ -485,6 +499,30 @@ mod tests {
             "on"
         );
         assert_eq!(setting_text("newOptions", None, &EN_US), EN_US.not_set);
+    }
+
+    #[test]
+    fn names_the_link_previews_as_off_unless_the_saved_value_is_true() {
+        assert_eq!(
+            setting_text("linkPreviews", Some(&json!(true)), &PT_BR),
+            "ligada"
+        );
+        assert_eq!(
+            setting_text("linkPreviews", Some(&json!(false)), &EN_US),
+            "off"
+        );
+        assert_eq!(
+            setting_text("linkPreviews", Some(&json!("true")), &EN_US),
+            "off"
+        );
+        assert_eq!(
+            setting_text("newOptions", Some(&json!("false")), &EN_US),
+            "on"
+        );
+        assert_eq!(
+            step_title(ConfigKey::Switch(Switch::LinkPreviews), &EN_US),
+            (LINK_PREVIEWS_ICON, "Link previews")
+        );
     }
 
     #[test]

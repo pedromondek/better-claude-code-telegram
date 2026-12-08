@@ -49,6 +49,7 @@ pub(super) const MESSAGES: Messages = Messages {
         delay: "Tempo de espera",
         reminder: "Lembrete",
         quiet_hours: "Silêncio",
+        link_previews: "Prévia de links",
         transcription: "Transcrição de áudio",
         inbox: "Arquivos recebidos",
         visuals: "Ilustrações no Telegram",
@@ -154,6 +155,7 @@ pub(super) const MESSAGES: Messages = Messages {
         auto_update: "on ou off",
         new_options: "on ou off",
         new_version_notice: "on ou off",
+        link_previews: "on ou off",
     },
     inbox_question: "Dias para manter as fotos e arquivos recebidos pelo Telegram antes de apagar",
     inbox_days_label: |days| format!("{days} dia(s)"),
@@ -224,6 +226,13 @@ pub(super) const MESSAGES: Messages = Messages {
         names: ["ligado", "desligado"],
         saved: |state, file| format!("Aviso de versão nova:\n  • {state}\nSalvo em {file}."),
         kept: |state| format!("Aviso de versão nova mantido:\n  • {state}"),
+    },
+    link_previews: SwitchTexts {
+        question: "Mostrar a prévia embaixo dos links nas mensagens do bot?",
+        labels: ["Ligada", "Desligada"],
+        names: ["ligada", "desligada"],
+        saved: |state, file| format!("Prévia de links:\n  • {state}\nSalvo em {file}."),
+        kept: |state| format!("Prévia de links mantida:\n  • {state}"),
     },
     notices: NoticeTexts {
         binary_updating: |plugin, binary| {

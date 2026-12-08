@@ -1682,9 +1682,19 @@ mod tests {
         let check = |check: Check, config: &str, messages| {
             app_verdict(check, &[(CONFIG_FILE, config)], 0, messages).0
         };
-        let answered = r#"{"language":"en-us","updateMode":"stable","autoUpdate":true,"newOptions":true,"newVersionNotice":true,"delayMinutes":4,"delays":{"reminder":3},"quietHours":null,"transcription":null,"inboxRetentionDays":7,"visuals":"off"}"#;
+        let answered = r#"{"language":"en-us","updateMode":"stable","autoUpdate":true,"newOptions":true,"newVersionNotice":true,"delayMinutes":4,"delays":{"reminder":3},"quietHours":null,"linkPreviews":false,"transcription":null,"inboxRetentionDays":7,"visuals":"off"}"#;
 
         assert_eq!(check(Check::NewOptions, answered, &EN_US), ok("on"));
+        assert_eq!(
+            check(
+                Check::NewOptions,
+                &answered.replace("\"linkPreviews\":false,", ""),
+                &EN_US
+            ),
+            off(
+                "on; without an answer yet: Link previews. Run 'npx @pedromondek/better-claude-code-telegram link-previews'."
+            )
+        );
         assert_eq!(
             check(
                 Check::NewOptions,

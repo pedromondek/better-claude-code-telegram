@@ -24,6 +24,7 @@ import { homedir } from 'os'
 import { execFileSync } from 'child_process'
 import { join, extname, sep } from 'path'
 import { createExtensions } from './extensions/index.ts'
+import { botClient, installRetries } from './extensions/bot-retry.ts'
 import { extensionInstructions } from './extensions/instructions.ts'
 
 const STATE_DIR = process.env.TELEGRAM_STATE_DIR
@@ -99,7 +100,8 @@ process.on('uncaughtException', err => {
 // Strict: no bare yes/no (conversational), no prefix/suffix chatter.
 const PERMISSION_REPLY_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i
 
-const bot = new Bot(TOKEN, process.env.BETTER_CC_TELEGRAM_API_ROOT ? { client: { apiRoot: process.env.BETTER_CC_TELEGRAM_API_ROOT } } : undefined)
+const bot = new Bot(TOKEN, { client: botClient(process.env.BETTER_CC_TELEGRAM_API_ROOT) })
+installRetries(bot.api.config)
 let botUsername = ''
 
 type PendingEntry = {
@@ -571,8 +573,9 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         const limit = Math.max(1, Math.min(access.textChunkLimit ?? MAX_CHUNK_LIMIT, MAX_CHUNK_LIMIT))
         const mode = access.chunkMode ?? 'length'
         const replyMode = access.replyToMode ?? 'first'
-        const chunks = chunk(text, limit, mode)
-        const sentIds: number[] = []
+        const richIds = format === 'text' ? await extensions.sendRichReply(chat_id, text, i => reply_to != null && replyMode !== 'off' && (replyMode === 'all' || i === 0) ? reply_to : undefined) : null
+        const chunks = richIds === null ? chunk(text, limit, mode) : []
+        const sentIds: number[] = [...(richIds ?? [])]
 
         try {
           for (let i = 0; i < chunks.length; i++) {
@@ -583,6 +586,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
             const sent = await bot.api.sendMessage(chat_id, chunks[i], {
               ...(shouldReplyTo ? { reply_parameters: { message_id: reply_to } } : {}),
               ...(parseMode ? { parse_mode: parseMode } : {}),
+              link_preview_options: extensions.linkPreviewOptions(),
             })
             sentIds.push(sent.message_id)
           }
@@ -648,11 +652,14 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         assertAllowedChat(args.chat_id as string)
         const editFormat = (args.format as string | undefined) ?? 'text'
         const editParseMode = editFormat === 'markdownv2' ? 'MarkdownV2' as const : undefined
+        if (editFormat === 'text' && await extensions.editRichMessage(args.chat_id as string, Number(args.message_id), args.text as string)) {
+          return { content: [{ type: 'text', text: `edited (id: ${args.message_id})` }] }
+        }
         const edited = await bot.api.editMessageText(
           args.chat_id as string,
           Number(args.message_id),
           args.text as string,
-          ...(editParseMode ? [{ parse_mode: editParseMode }] : []),
+          { ...(editParseMode ? { parse_mode: editParseMode } : {}), link_preview_options: extensions.linkPreviewOptions() },
         )
         const id = typeof edited === 'object' ? edited.message_id : args.message_id
         return { content: [{ type: 'text', text: `edited (id: ${id})` }] }
@@ -1004,7 +1011,7 @@ async function handleInbound(
   mcp.notification({
     method: 'notifications/claude/channel',
     params: {
-      content: extensions.withReplyContext(text, ctx.message?.reply_to_message, { senderId: from.id, botId: ctx.me.id }),
+      content: extensions.withReplyContext(text, ctx.message?.reply_to_message, { senderId: from.id, botId: ctx.me.id }, ctx.message?.quote),
       meta: {
         chat_id,
         ...(msgId != null ? { message_id: String(msgId) } : {}),

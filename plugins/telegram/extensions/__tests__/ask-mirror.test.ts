@@ -51,6 +51,7 @@ interface SendOptions {
   reply_markup?: Markup | ForceReply;
   parse_mode?: "HTML";
   reply_parameters?: { message_id: number };
+  link_preview_options?: { is_disabled: boolean };
 }
 
 interface SentMessage {
@@ -61,6 +62,7 @@ interface SentMessage {
   forceReply: boolean;
   replyTo: number | undefined;
   messageId: number;
+  previewDisabled: boolean | undefined;
 }
 
 interface EditedMarkup {
@@ -75,6 +77,7 @@ interface EditedText {
   text: string;
   parseMode: string | undefined;
   keyboard: Markup["inline_keyboard"] | undefined;
+  previewDisabled: boolean | undefined;
 }
 
 interface AskOptions {
@@ -229,7 +232,11 @@ function fakeApi({
       chatId: string,
       messageId: number,
       text: string,
-      options?: { parse_mode?: "HTML"; reply_markup?: Markup },
+      options?: {
+        parse_mode?: "HTML";
+        reply_markup?: Markup;
+        link_preview_options?: { is_disabled: boolean };
+      },
     ) => Promise<unknown>;
     sendMessage: (
       chatId: string,
@@ -264,6 +271,7 @@ function fakeApi({
           text,
           parseMode: options?.parse_mode,
           keyboard: options?.reply_markup?.inline_keyboard,
+          previewDisabled: options?.link_preview_options?.is_disabled,
         });
 
         return Promise.resolve();
@@ -295,6 +303,7 @@ function fakeApi({
             markup.force_reply,
           replyTo: options?.reply_parameters?.message_id,
           messageId: nextMessageId,
+          previewDisabled: options?.link_preview_options?.is_disabled,
         });
 
         return Promise.resolve({ message_id: nextMessageId });
@@ -1572,6 +1581,33 @@ describe("typed answer of a multiple choice question", () => {
     );
   });
 
+  it("asks for the answer again without a link preview unless the setup turned it on", async (): Promise<void> => {
+    const { telegram, mirror } = setup();
+
+    writeAsk([MULTI]);
+    await mirror.tick();
+    await mirror.handleCallback(callback(`ask:${SHORT}:0:o`).ctx);
+    await mirror.consumeText(
+      CHAT,
+      "https://example.com/plan",
+      otherPromptId(telegram, 1),
+    );
+    await mirror.handleCallback(callback(`ask:${SHORT}:0:o`).ctx);
+
+    expect(telegram.sent.at(-1)).toMatchObject({
+      forceReply: true,
+      previewDisabled: true,
+    });
+
+    writeFileSync(
+      join(appDir, CONFIG_FILE),
+      JSON.stringify({ language: "pt-br", linkPreviews: true }),
+    );
+    await mirror.handleCallback(callback(`ask:${SHORT}:0:o`).ctx);
+
+    expect(telegram.sent.at(-1)?.previewDisabled).toBe(false);
+  });
+
   it("ignores a typed text that is only spaces in a multiple choice", async (): Promise<void> => {
     const { telegram, mirror } = setup();
 
@@ -2663,6 +2699,24 @@ describe("Other requests left without a reply", () => {
 
     expect(await mirror.consumeText(CHAT, "SQLite", request)).toBe(false);
     expect(telegram.sent.at(-1)?.text).toBe(PT.otherQuestionClosed(1, "Banco"));
+  });
+
+  it("repeats the typed answer without a link preview on a second reply to a request Telegram kept", async (): Promise<void> => {
+    const { telegram, mirror } = setup({ failDelete: true });
+
+    writeAsk([SINGLE, MULTI]);
+    await mirror.tick();
+    await mirror.handleCallback(callback(`ask:${SHORT}:0:o`).ctx);
+
+    const request = otherPromptId(telegram, 1);
+
+    await mirror.consumeText(CHAT, "https://example.com/db", request);
+    await mirror.consumeText(CHAT, "Oracle", request);
+
+    expect(telegram.sent.at(-1)).toMatchObject({
+      text: PT.otherAlreadyAnswered(1, "Banco", "https://example.com/db"),
+      previewDisabled: true,
+    });
   });
 
   it("forgets the requests of closed questions after the 48 hours Telegram allows deleting them", async (): Promise<void> => {
@@ -4065,6 +4119,7 @@ describe("line on the multiple choice question left without Conclude", () => {
         messageId: pendingMessage.messageId,
         text: `${lastChunk(MULTI, 1, 2)}\n\n${LINE}`,
         parseMode: "HTML",
+        previewDisabled: true,
         keyboard: [
           [{ text: "☑️ 1. Backend", callback_data: `ask:${SHORT}:1:0` }],
           [{ text: "2. Frontend", callback_data: `ask:${SHORT}:1:1` }],
@@ -4105,6 +4160,31 @@ describe("line on the multiple choice question left without Conclude", () => {
       `${lastChunk(MULTI, 0, 1)}\n\n${LINE}`,
     ]);
     expect(telegram.edits).toEqual([]);
+  });
+
+  it("sends and edits the mirrored question without a link preview unless the setup turned it on", async (): Promise<void> => {
+    const { telegram, mirror } = setup();
+
+    writeAsk([MULTI], { context: "See https://example.com/plan" });
+    await mirror.tick();
+    await pressButton(mirror, "0:0");
+
+    expect(telegram.sent.map(({ previewDisabled }) => previewDisabled)).toEqual(
+      [true, true],
+    );
+    expect(
+      telegram.textEdits.map(({ previewDisabled }) => previewDisabled),
+    ).toEqual([true]);
+
+    writeFileSync(
+      join(appDir, CONFIG_FILE),
+      JSON.stringify({ language: "pt-br", linkPreviews: true }),
+    );
+    await pressButton(mirror, "0:0");
+
+    expect(
+      telegram.textEdits.map(({ previewDisabled }) => previewDisabled),
+    ).toEqual([true, false]);
   });
 
   it("adds the line when only text was typed, without any selection", async (): Promise<void> => {
@@ -4148,6 +4228,7 @@ describe("line on the multiple choice question left without Conclude", () => {
       messageId: telegram.sent[1].messageId,
       text: lastChunk(MULTI, 1, 2),
       parseMode: "HTML",
+      previewDisabled: true,
       keyboard: telegram.sent[1].keyboard,
     });
 
@@ -4332,6 +4413,7 @@ describe("line on the multiple choice question left without Conclude", () => {
         messageId: telegram.sent[1].messageId,
         text: lastChunk(MULTI, 1, 3),
         parseMode: "HTML",
+        previewDisabled: true,
         keyboard: [[{ text: "✅ Backend", callback_data: "ask:answered" }]],
       },
     ]);
@@ -4356,6 +4438,7 @@ describe("line on the multiple choice question left without Conclude", () => {
       messageId: telegram.sent[1].messageId,
       text: lastChunk(MULTI, 1, 2),
       parseMode: "HTML",
+      previewDisabled: true,
       keyboard: [[{ text: "✅ Backend", callback_data: "ask:answered" }]],
     });
   });
@@ -4375,6 +4458,7 @@ describe("line on the multiple choice question left without Conclude", () => {
       messageId: telegram.sent[1].messageId,
       text: lastChunk(MULTI, 1, 2),
       parseMode: "HTML",
+      previewDisabled: true,
       keyboard: [
         [{ text: "✅ Respondida no terminal", callback_data: "ask:answered" }],
       ],

@@ -45,7 +45,7 @@ flowchart LR
 - Se a conversa já está no Telegram (a sua última mensagem veio de lá), o aviso da instância do Telegram não é repetido, e o pedido de permissão e as perguntas do `AskUserQuestion` de todas as instâncias vão na hora (ainda guardados no horário de silêncio).
 - O Claude escreve para você no Telegram no idioma escolhido no setup.
 - Responder ("reply") a uma mensagem do bot leva junto, para o Claude, o texto que você citou.
-- Tabela, negrito, código e prévia saem formatados: tabela vira colunas alinhadas em bloco monoespaçado. Nada é cortado; o que passa do limite do Telegram vai em mensagens seguidas.
-- Com a transcrição ligada (etapa 12 do setup, `/bcct:transcription`), a mensagem de voz é transcrita na sua máquina e chega ao Claude como texto. O áudio é apagado logo depois da transcrição; o texto vai só para o Claude e para o log. Se a transcrição falhar, o bot avisa e o áudio vai como anexo. Com a transcrição desligada, a mensagem de voz vai como anexo, e um arquivo de áudio vai sempre como anexo.
+- Tabela, negrito, código e prévia saem formatados: a tabela da resposta do Claude chega como tabela nativa do Telegram, e a de um aviso como colunas alinhadas em bloco monoespaçado. Nada é cortado; o que passa do limite do Telegram vai em mensagens seguidas.
+- Com a transcrição ligada (etapa 13 do setup, `/bcct:transcription`), a mensagem de voz é transcrita na sua máquina e chega ao Claude como texto. O áudio é apagado logo depois da transcrição; o texto vai só para o Claude e para o log. Se a transcrição falhar, o bot avisa e o áudio vai como anexo. Com a transcrição desligada, a mensagem de voz vai como anexo, e um arquivo de áudio vai sempre como anexo.
 
 Onde fica cada arquivo está no [Setup](../setup/setup.pt-br.md#-onde-fica-cada-coisa).

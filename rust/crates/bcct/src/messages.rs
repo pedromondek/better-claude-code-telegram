@@ -23,6 +23,7 @@ pub struct StepTitles {
     pub delay: &'static str,
     pub reminder: &'static str,
     pub quiet_hours: &'static str,
+    pub link_previews: &'static str,
     pub transcription: &'static str,
     pub inbox: &'static str,
     pub visuals: &'static str,
@@ -73,6 +74,7 @@ pub struct SettingHints {
     pub auto_update: &'static str,
     pub new_options: &'static str,
     pub new_version_notice: &'static str,
+    pub link_previews: &'static str,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -406,6 +408,7 @@ pub struct Messages {
     pub auto_update_applied: fn(&str, &str) -> String,
     pub new_options: SwitchTexts,
     pub new_version_notice: SwitchTexts,
+    pub link_previews: SwitchTexts,
     pub notices: NoticeTexts,
     pub chromium_missing_warning: &'static str,
     pub ffmpeg_missing_warning: &'static str,

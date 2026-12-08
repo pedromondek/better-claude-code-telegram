@@ -12,7 +12,9 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { tempPrefix } from "../capture-leftovers.ts";
 import type { Browser } from "../cdp.ts";
+import { OUTLINE } from "../page-actions.ts";
 import { MESSAGES } from "../i18n.ts";
 import {
   BOARD_VIEWPORT,
@@ -36,12 +38,17 @@ let dir = "";
 let page: FakeCdpPage;
 let closed = 0;
 let boardHtml = "";
+let removeBoardFolder = false;
 
 function answer(method: string, params: CdpResult): CdpResult {
   if (method === "Runtime.evaluate") return evaluatedValue([]);
 
   if (method === "Page.navigate" && String(params.url).endsWith(".html")) {
-    boardHtml = readFileSync(fileURLToPath(String(params.url)), "utf8");
+    const html = fileURLToPath(String(params.url));
+
+    boardHtml = readFileSync(html, "utf8");
+
+    if (removeBoardFolder) rmSync(dirname(html), { recursive: true });
   }
 
   if (method === "Page.getLayoutMetrics") {
@@ -124,6 +131,7 @@ beforeEach(() => {
   page = fakeCdpPage(answer);
   closed = 0;
   boardHtml = "";
+  removeBoardFolder = false;
   cleaned = 0;
   exits = [];
   listeners.clear();
@@ -198,6 +206,27 @@ describe("capturePage › refusals", () => {
 });
 
 describe("capturePage › capture", () => {
+  it("finishes the board when its temporary folder is already gone", async (): Promise<void> => {
+    removeBoardFolder = true;
+
+    const { code, err } = await run(
+      writeSpec({
+        url: "http://x/",
+        out: join(dir, "out"),
+        shots: [{ name: "today" }],
+        board: {
+          name: "board",
+          title: "Menu",
+          sections: [
+            { heading: "Hoje", cards: [{ shot: "today", label: "Fechado" }] },
+          ],
+        },
+      }),
+    );
+
+    expect({ code, err }).toEqual({ code: 0, err: [] });
+  });
+
   it("writes the shots and the board into the output folder, prints each path and closes the browser", async (): Promise<void> => {
     const launched: string[] = [];
     const out = join(dir, "nested", "out");
@@ -267,9 +296,23 @@ describe("capturePage › capture", () => {
       deviceScaleFactor: 2,
       mobile: false,
     });
+    expect(
+      page.calls.findLast(
+        ([method]) => method === "Page.captureScreenshot",
+      )?.[1]?.clip,
+    ).toMatchObject({ x: 0, y: 0, width: 1200, height: 900 });
+    expect(
+      page.calls.filter(
+        ([method, params]) =>
+          method === "Runtime.evaluate" &&
+          String(params?.expression).includes(OUTLINE.color),
+      ),
+    ).toEqual([]);
     expect(closed).toBe(1);
     expect(
-      readdirSync(tmpdir()).filter((name) => name.startsWith("bcct-board-")),
+      readdirSync(tmpdir()).filter((name) =>
+        name.startsWith(tempPrefix("board")),
+      ),
     ).toEqual([]);
   });
 

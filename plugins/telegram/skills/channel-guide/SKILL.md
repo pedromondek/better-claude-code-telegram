@@ -1,6 +1,6 @@
 ---
 name: channel-guide
-description: How to talk and send on the Telegram channel of better-claude-code-telegram - decision questions and stage reports, tables as MarkdownV2 code blocks, images and videos, boards that compare today with each proposal on screenshots of the real app, and mermaid flows. Use before a decision question, a table, an image, a video or a drawing on Telegram, and in the session that commands Telegram for the other sessions.
+description: How to talk and send on the Telegram channel of better-claude-code-telegram - decision questions and stage reports, tables as plain Markdown tables that arrive native, images and videos, boards that compare today with each proposal on screenshots of the real app, and mermaid flows. Use before a decision question, a table, an image, a video or a drawing on Telegram, and in the session that commands Telegram for the other sessions.
 user-invocable: false
 ---
 

@@ -107,10 +107,12 @@ function setup({
   onSend,
 }: SetupOptions = {}): {
   sent: SentPing[];
+  previews: unknown[];
   logs: string[];
   ping: ReturnType<typeof createWaitingPing>;
 } {
   const sent: SentPing[] = [];
+  const previews: unknown[] = [];
   const logs: string[] = [];
   let sendNumber = 0;
   const ping = createWaitingPing({
@@ -118,7 +120,10 @@ function setup({
       sendMessage(
         chatId: string,
         text: string,
-        options?: { parse_mode?: "HTML" },
+        options?: {
+          parse_mode?: "HTML";
+          link_preview_options?: { is_disabled: boolean };
+        },
       ): Promise<unknown> {
         sendNumber += 1;
 
@@ -128,6 +133,7 @@ function setup({
 
         onSend?.(ping);
         sent.push({ chatId, text, parseMode: options?.parse_mode });
+        previews.push(options?.link_preview_options);
 
         return Promise.resolve();
       },
@@ -139,7 +145,7 @@ function setup({
     ...(messages ? { messages } : {}),
   });
 
-  return { sent, logs, ping };
+  return { sent, previews, logs, ping };
 }
 
 beforeEach(() => {
@@ -1052,6 +1058,37 @@ describe("bcct notices", () => {
       readFileSync(join(pingsDir(), `${key}.notice.json`)).toString(),
     ) as WaitingPing;
   }
+
+  it("sends the notice and the waiting ping without a link preview by default", async (): Promise<void> => {
+    writeNotice("bcct-new-version");
+    writePing("s1");
+    const { sent, previews, ping } = setup();
+
+    await ping.tick();
+
+    expect(sent).toHaveLength(2);
+    expect(previews).toEqual([{ is_disabled: true }, { is_disabled: true }]);
+  });
+
+  it("sends the link preview when the setup turned it on, read on each send", async (): Promise<void> => {
+    writeFileSync(
+      join(appDir, CONFIG_FILE),
+      JSON.stringify({ linkPreviews: true }),
+    );
+    writeNotice("bcct-new-version");
+    const { previews, ping } = setup();
+
+    await ping.tick();
+
+    writeFileSync(
+      join(appDir, CONFIG_FILE),
+      JSON.stringify({ linkPreviews: false }),
+    );
+    writeNotice("bcct-new-options");
+    await ping.tick();
+
+    expect(previews).toEqual([{ is_disabled: false }, { is_disabled: true }]);
+  });
 
   it("names the notice kind the binary writes", (): void => {
     expect(NOTICE_KIND).toBe("notice");

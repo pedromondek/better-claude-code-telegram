@@ -526,12 +526,15 @@ pub fn ask_switch(
 ) -> Answer<bool> {
     let texts = switch.texts(messages);
     let [on_label, off_label] = texts.labels;
-    let options = vec![
-        ChoiceItem::pick(on_label, ON_ANSWER, true).with_aliases(&SWITCH_ON_ANSWERS),
-        ChoiceItem::pick(off_label, OFF_ANSWER, false).with_aliases(&SWITCH_OFF_ANSWERS),
-    ];
+    let on = ChoiceItem::pick(on_label, ON_ANSWER, true).with_aliases(&SWITCH_ON_ANSWERS);
+    let off = ChoiceItem::pick(off_label, OFF_ANSWER, false).with_aliases(&SWITCH_OFF_ANSWERS);
+    let options = if switch.default_on() {
+        vec![on, off]
+    } else {
+        vec![off, on]
+    };
     let index = index_of_value(&options, &current);
-    let recommended = recommended_first(true, messages);
+    let recommended = recommended_first(switch.default_on(), messages);
 
     ask_choice(
         ChoiceQuestion {
@@ -1561,6 +1564,44 @@ mod update_tests {
                 1
             )
         );
+    }
+
+    #[test]
+    fn asks_the_link_previews_with_off_first_and_recommended() {
+        let mut ask = FakePrompter::new(true).with_replies([Reply::Choose(0), Reply::End]);
+
+        assert!(!ask_switch(Switch::LinkPreviews, false, false, &EN_US, &mut ask).unwrap());
+        assert_eq!(
+            shown(&ask),
+            (vec!["Off (Recommended)".to_owned(), "On".to_owned()], 0)
+        );
+
+        let mut saved_on = FakePrompter::new(true).with_replies([Reply::Choose(1), Reply::End]);
+
+        assert!(ask_switch(Switch::LinkPreviews, true, true, &PT_BR, &mut saved_on).unwrap());
+        assert_eq!(
+            shown(&saved_on),
+            (
+                vec![
+                    "Desligada (Recomendado)".to_owned(),
+                    "Ligada (escolhido anteriormente)".to_owned()
+                ],
+                1
+            )
+        );
+    }
+
+    #[test]
+    fn takes_the_typed_on_and_off_for_the_link_previews() {
+        let mut typed =
+            FakePrompter::new(false).with_replies([Reply::Text("on".to_owned()), Reply::End]);
+
+        assert!(ask_switch(Switch::LinkPreviews, false, false, &EN_US, &mut typed).unwrap());
+
+        let mut typed_off =
+            FakePrompter::new(false).with_replies([Reply::Text("off".to_owned()), Reply::End]);
+
+        assert!(!ask_switch(Switch::LinkPreviews, true, true, &EN_US, &mut typed_off).unwrap());
     }
 
     #[test]

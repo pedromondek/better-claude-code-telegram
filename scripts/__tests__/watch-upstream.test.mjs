@@ -299,7 +299,10 @@ describe("upstream.constants.mjs", () => {
         (file) => !notice.includes(`plugins/telegram/${file}`),
       ),
     ).toEqual([]);
-    expect(notice).toContain("with five changes:");
+    expect(notice).toContain("with six changes:");
+    expect(notice).toContain(
+      "plugins/telegram/package.json adds the @grammyjs/auto-retry dependency",
+    );
   });
 
   it("is the upstream:watch npm script", () => {

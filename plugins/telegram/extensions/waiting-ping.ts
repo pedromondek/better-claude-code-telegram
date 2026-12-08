@@ -10,6 +10,7 @@ import { join } from "node:path";
 import {
   formatDelay,
   isQuietTime,
+  linkPreviewOptions,
   readLocale,
   readQuietHours,
 } from "./config.ts";
@@ -31,7 +32,10 @@ interface PingApi {
   sendMessage(
     chatId: string,
     text: string,
-    options?: { parse_mode?: "HTML" },
+    options?: {
+      parse_mode?: "HTML";
+      link_preview_options?: { is_disabled: boolean };
+    },
   ): Promise<unknown>;
 }
 
@@ -258,13 +262,17 @@ export function createWaitingPing({
       let delivered = false;
       let passingFailure = false;
       const chunks = toTelegramHtmlChunks(formatWaitingPing(ping, text));
+      const sendOptions = {
+        parse_mode: "HTML" as const,
+        link_preview_options: linkPreviewOptions(appDir),
+      };
 
       for (const chatId of allowedChats()) {
         let complete = true;
 
         for (const chunk of chunks) {
           await api
-            .sendMessage(chatId, chunk, { parse_mode: "HTML" })
+            .sendMessage(chatId, chunk, sendOptions)
             .catch((error: unknown) => {
               complete = false;
 

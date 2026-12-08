@@ -84,6 +84,10 @@ const enUs = {
     `ask: question ${askId} answered in the terminal`,
   askCycleFailed: (error: string): string =>
     `ask: mirror cycle failed: ${error}`,
+  richMessageRefused: (error: string): string =>
+    `reply: the rich message was refused, sent as text: ${error}`,
+  richEditRefused: (error: string): string =>
+    `edit: the rich message was refused, edited as text: ${error}`,
   askAnswersDelivered: (askId: string): string =>
     `ask: answers to question ${askId} delivered through Telegram`,
   askConfirmFailed: (error: string): string =>
@@ -189,6 +193,10 @@ const ptBr: Messages = {
   askAnsweredInTerminal: (askId) =>
     `ask: pergunta ${askId} respondida no terminal`,
   askCycleFailed: (error) => `ask: falha no ciclo do espelho: ${error}`,
+  richMessageRefused: (error) =>
+    `reply: a mensagem rica foi recusada, enviada como texto: ${error}`,
+  richEditRefused: (error) =>
+    `edit: a mensagem rica foi recusada, editada como texto: ${error}`,
   askAnswersDelivered: (askId) =>
     `ask: respostas da pergunta ${askId} entregues pelo Telegram`,
   askConfirmFailed: (error) => `ask: falha ao confirmar no chat: ${error}`,

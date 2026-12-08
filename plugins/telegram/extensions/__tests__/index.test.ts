@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { GrammyError } from "grammy";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -110,6 +111,11 @@ let stateDir = "";
 let appDir = "";
 let polling = true;
 let echoed: string[] = [];
+let richCalls: unknown[][] = [];
+let richRefusal: Error | null = null;
+
+const TABLE = "| a | b |\n| --- | --- |\n| x | 1 |";
+const TABLE_HTML: unknown = expect.stringContaining("<table");
 
 function build(
   folders: { appDir?: string } = { appDir },
@@ -119,7 +125,20 @@ function build(
     api: {
       sendMessage: () => Promise.resolve({ message_id: 1 }),
       editMessageReplyMarkup: () => Promise.resolve(),
-      editMessageText: () => Promise.resolve(),
+      sendRichMessage: (...args: unknown[]) => {
+        richCalls.push(["sendRichMessage", ...args]);
+
+        return richRefusal === null
+          ? Promise.resolve({ message_id: 77 })
+          : Promise.reject(richRefusal);
+      },
+      editMessageText: (...args: unknown[]) => {
+        richCalls.push(["editMessageText", ...args]);
+
+        return richRefusal === null
+          ? Promise.resolve()
+          : Promise.reject(richRefusal);
+      },
       deleteMessage: () => Promise.resolve(true),
       getFile: () => Promise.resolve({}),
       sendChatAction: () => Promise.resolve(),
@@ -142,6 +161,8 @@ beforeEach(() => {
   appDir = mkdtempSync(join(tmpdir(), "bcct-extensions-app-"));
   polling = true;
   echoed = [];
+  richCalls = [];
+  richRefusal = null;
   modules.received.clear();
   modules.askTick.mockResolvedValue();
   modules.pingTick.mockResolvedValue();
@@ -153,6 +174,71 @@ afterEach(() => {
   vi.resetAllMocks();
   rmSync(stateDir, { recursive: true, force: true });
   rmSync(appDir, { recursive: true, force: true });
+});
+
+describe("createExtensions › Rich Message and link previews", () => {
+  it("sends a reply with a table as a Rich Message in reply to the message asked", async () => {
+    const ids = await build().sendRichReply("42", TABLE, () => 9);
+
+    expect(ids).toEqual([77]);
+    expect(richCalls).toEqual([
+      [
+        "sendRichMessage",
+        "42",
+        expect.objectContaining({ html: TABLE_HTML }),
+        { reply_parameters: { message_id: 9 } },
+      ],
+    ]);
+  });
+
+  it("logs the refusal of a Rich Message in the language of the setup and gives the text path back", async () => {
+    richRefusal = new GrammyError(
+      "Call to 'sendRichMessage' failed!",
+      { ok: false, error_code: 400, description: "Bad Request: no rich" },
+      "sendRichMessage",
+      {},
+    );
+
+    expect(await build().sendRichReply("42", TABLE, () => undefined)).toBe(
+      null,
+    );
+    expect(echoed.at(-1)).toBe(EN.richMessageRefused(richRefusal.message));
+  });
+
+  it("logs a refused rich edit before the text edit takes over", async () => {
+    richRefusal = new GrammyError(
+      "Call to 'editMessageText' failed!",
+      { ok: false, error_code: 400, description: "Bad Request: no rich" },
+      "editMessageText",
+      {},
+    );
+
+    expect(await build().editRichMessage("42", 5, TABLE)).toBe(false);
+    expect(echoed.at(-1)).toBe(EN.richEditRefused(richRefusal.message));
+  });
+
+  it("edits a message into a Rich Message when the new text has a table", async () => {
+    expect(await build().editRichMessage("42", 5, TABLE)).toBe(true);
+    expect(richCalls).toEqual([
+      [
+        "editMessageText",
+        "42",
+        5,
+        expect.objectContaining({ html: TABLE_HTML }),
+      ],
+    ]);
+  });
+
+  it("turns the link previews off unless the setup saved them on", () => {
+    expect(build().linkPreviewOptions()).toEqual({ is_disabled: true });
+
+    writeFileSync(
+      join(appDir, CONFIG_FILE),
+      JSON.stringify({ linkPreviews: true }),
+    );
+
+    expect(build().linkPreviewOptions()).toEqual({ is_disabled: false });
+  });
 });
 
 describe("createExtensions", () => {

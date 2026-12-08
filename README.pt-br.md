@@ -28,7 +28,7 @@ O que ele acrescenta ao plugin oficial:
 - Um aviso com a última mensagem do Claude quando ele espera você, um aviso quando um turno para num erro (limite de uso, autenticação, cobrança), e os pedidos de permissão segurados enquanto você está ativo no terminal.
 - Todas as instâncias do Claude Code da máquina chegam ao Telegram pelo mesmo bot, identificadas pelo nome da instância.
 - O Claude ilustra no Telegram, quando você liga: prints e vídeos do app real, e diagramas mandados como imagem. Gasta mais tokens.
-- Nada é cortado: a mensagem longa segue em mensagens seguidas, e tabela, negrito e código saem formatados para o Telegram, a tabela como colunas alinhadas.
+- Nada é cortado: a mensagem longa segue em mensagens seguidas, e tabela, negrito e código saem formatados para o Telegram: a tabela na resposta do Claude chega como tabela nativa do Telegram, e a de um aviso, como colunas alinhadas.
 - Horário de silêncio, transcrição local de áudio com `faster-whisper` e um indicador opcional na statusline.
 - Mensagens ao usuário em inglês e em português do Brasil, escolhido no setup.
 
@@ -122,7 +122,7 @@ Todas as recomendações estão em [Setup › Segurança](docs/setup/setup.pt-br
 1. **Deixe o `claude --telegram` numa sessão só dele, separada das sessões de trabalho.** Ela vira a secretária: orquestra, repassa o que as outras sessões mandam e entrega cada pedido à sessão dona dele, assim as suas mensagens não interrompem o trabalho nem enchem o contexto dele. Se você já usa várias sessões de trabalho ao mesmo tempo, isso é altamente recomendado. Se você tem uma sessão orquestradora, abra essa com `claude --telegram`. Veja [Uma sessão para o Telegram](docs/secretary/secretary.pt-br.md).
 2. **Deixe o autocompact ligado em todas as sessões:** elas rodam por muito tempo, e um contexto cheio impede a sessão de responder você.
 3. **Use um tempo de espera por tipo:** curto para perguntas e pedidos de permissão, mais longo para o aviso de espera (`bcct setup delay`).
-4. **Responda ("reply") a uma mensagem do bot** para dar contexto ao Claude: o texto citado vai junto.
+4. **Responda ("reply") a uma mensagem do bot** para dar contexto ao Claude: o texto citado vai junto, ou só o trecho que você selecionar antes de responder.
 5. **Ligue as ilustrações só quando precisar** (`/bcct:visuals`): prints e vídeos gastam mais tokens.
 
 </details>

@@ -117,12 +117,16 @@ describe("channel guide skill › conversation and secretary", () => {
 });
 
 describe("channel guide skill › references", () => {
-  it("sends tables as aligned columns in a markdownv2 code block, escaping outside it", (): void => {
+  it("writes tables as plain Markdown in the default format, which the channel sends native", (): void => {
     const text = reference("tables.md");
 
-    expect(text).toContain("Telegram does not render markdown tables");
-    expect(text).toContain('format: "markdownv2"');
-    expect(text).toContain("only ` and \\ inside them");
+    expect(text).toContain("plain Markdown table");
+    expect(text).toContain('default `format: "text"`');
+    expect(text).toContain("native Telegram table");
+    expect(text).toContain("do not wrap the table in a code block");
+    expect(text).toContain(
+      'In `format: "markdownv2"` the channel does not convert tables',
+    );
   });
 
   it("checks every image and video, keeps the cited order and zips what needs the exact bytes", (): void => {

@@ -120,6 +120,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@grammyjs/auto-retry": "2.0.2",
     "@secretlint/secretlint-rule-pattern": "13.0.7",
     "@secretlint/secretlint-rule-preset-recommend": "13.0.7",
     "@stryker-mutator/core": "10.1.1",
@@ -132,6 +133,7 @@
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-oxlint": "1.88.0",
     "globals": "17.13.0",
+    "grammy": "1.48.0",
     "husky": "9.1.7",
     "lint-staged": "17.6.0",
     "lockfile-lint": "5.1.0",

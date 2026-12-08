@@ -16,3 +16,4 @@ Convenção: **um arquivo por decisão** (`NNN-slug.md`), no formato **Decisão 
 | [004](004-sessao-secretaria.md)           | Recomendar uma sessão só para o Telegram, a secretária                          | 2      | pedromondek | 2026-11-16 15:07 | 2026-11-27 01:09 |
 | [005](005-lembrete-do-multiselect.md)     | Lembrete de concluir a escolha múltipla quando ela fica para trás               | 3      | pedromondek | 2026-11-23 21:00 | 2026-11-27 02:56 |
 | [006](006-aviso-de-espera-sem-repetir.md) | O aviso de espera igual ao último entregue fica segurado até um prompt digitado | 2      | pedromondek | 2026-11-23 21:00 | 2026-11-27 02:56 |
+| [007](007-previa-de-links.md)             | Prévia de links desligada por padrão em todas as mensagens do bot               | 1      | pedromondek | 2026-12-07 06:22 | —                |
